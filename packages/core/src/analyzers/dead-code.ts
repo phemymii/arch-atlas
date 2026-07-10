@@ -1,0 +1,238 @@
+import path from 'node:path';
+import type {
+  CircularDependency,
+  DeadCodeItem,
+  FileAnalysis,
+  GraphEdge,
+  GraphNode,
+  PackageUsage,
+  ProjectType,
+  SearchIndexEntry,
+} from '../types.js';
+import { toFileId } from '../parser.js';
+import { isFrameworkRoute } from './framework-routes.js';
+
+export function detectDeadCode(
+  files: FileAnalysis[],
+  entryPoints: string[],
+  projectType?: ProjectType,
+): DeadCodeItem[] {
+  const importedBy = new Map<string, Set<string>>();
+  const entryIds = new Set(entryPoints.map(toFileId));
+  const reachable = new Set<string>();
+
+  // Framework routes are entry points even when never imported
+  for (const file of files) {
+    if (isFrameworkRoute(file.relativePath, projectType)) {
+      entryIds.add(file.id);
+    }
+  }
+
+  for (const file of files) {
+    if (!importedBy.has(file.id)) importedBy.set(file.id, new Set());
+    for (const imp of file.imports) {
+      if (imp.resolvedPath) {
+        const targetId = toFileId(imp.resolvedPath);
+        if (!importedBy.has(targetId)) importedBy.set(targetId, new Set());
+        importedBy.get(targetId)!.add(file.id);
+      }
+    }
+  }
+
+  const fileById = new Map(files.map((f) => [f.id, f]));
+
+  function dfs(startId: string): void {
+    const stack = [startId];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (reachable.has(id)) continue;
+      reachable.add(id);
+
+      const file = fileById.get(id);
+      if (!file) continue;
+
+      for (const imp of file.imports) {
+        if (imp.resolvedPath) {
+          const targetId = toFileId(imp.resolvedPath);
+          if (!reachable.has(targetId)) stack.push(targetId);
+        }
+      }
+    }
+  }
+
+  for (const entry of entryIds) dfs(entry);
+
+  const dead: DeadCodeItem[] = [];
+
+  for (const file of files) {
+    const importers = importedBy.get(file.id);
+    const isFrameworkEntry = isFrameworkRoute(file.relativePath, projectType);
+    const isUnused =
+      !importers?.size &&
+      !entryIds.has(file.id) &&
+      !reachable.has(file.id) &&
+      !isFrameworkEntry;
+
+    if (isUnused) {
+      let kind: DeadCodeItem['kind'] = 'file';
+      if (file.isScreen) kind = 'screen';
+      else if (file.isHook) kind = 'hook';
+      else if (file.isProvider) kind = 'provider';
+      else if (file.components.length) kind = 'component';
+
+      dead.push({
+        id: file.id,
+        path: file.relativePath,
+        kind,
+        reason: 'Never imported',
+      });
+    }
+  }
+
+  return dead;
+}
+
+export function detectCircularDependencies(
+  files: FileAnalysis[],
+  edges: GraphEdge[],
+): CircularDependency[] {
+  const cycles: CircularDependency[] = [];
+  const adjacency = new Map<string, string[]>();
+
+  for (const file of files) {
+    adjacency.set(file.id, []);
+  }
+  for (const edge of edges) {
+    if (edge.kind !== 'import') continue;
+    adjacency.get(edge.source)?.push(edge.target);
+  }
+
+  const visited = new Set<string>();
+  const stack = new Set<string>();
+  const path: string[] = [];
+
+  function findCycles(node: string): void {
+    if (stack.has(node)) {
+      const cycleStart = path.indexOf(node);
+      if (cycleStart >= 0) {
+        const cycle = path.slice(cycleStart).concat(node);
+        cycles.push({
+          cycle,
+          files: cycle.map((id) => id.replace('file:', '')),
+        });
+      }
+      return;
+    }
+    if (visited.has(node)) return;
+
+    visited.add(node);
+    stack.add(node);
+    path.push(node);
+
+    for (const target of adjacency.get(node) ?? []) {
+      findCycles(target);
+    }
+
+    path.pop();
+    stack.delete(node);
+  }
+
+  for (const file of files) {
+    if (!visited.has(file.id)) {
+      findCycles(file.id);
+    }
+  }
+
+  const seen = new Set<string>();
+  return cycles.filter((c) => {
+    const key = [...c.cycle].sort().join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function analyzePackages(files: FileAnalysis[]): PackageUsage[] {
+  const packages = new Map<string, PackageUsage>();
+
+  for (const file of files) {
+    for (const imp of file.imports) {
+      if (!imp.isPackage) continue;
+
+      const pkgName = getPackageName(imp.source);
+      if (!packages.has(pkgName)) {
+        packages.set(pkgName, {
+          name: pkgName,
+          files: [],
+          symbols: [],
+          consumers: [],
+        });
+      }
+
+      const pkg = packages.get(pkgName)!;
+      if (!pkg.files.includes(file.relativePath)) pkg.files.push(file.relativePath);
+      for (const spec of imp.specifiers) {
+        if (!pkg.symbols.includes(spec)) pkg.symbols.push(spec);
+      }
+      const consumer = file.components[0] ?? path.basename(file.path, path.extname(file.path));
+      if (!pkg.consumers.includes(consumer)) pkg.consumers.push(consumer);
+    }
+  }
+
+  return [...packages.values()].sort((a, b) => b.files.length - a.files.length);
+}
+
+function getPackageName(source: string): string {
+  if (source.startsWith('@')) {
+    const parts = source.split('/');
+    return `${parts[0]}/${parts[1]}`;
+  }
+  return source.split('/')[0];
+}
+
+export function buildSearchIndex(nodes: GraphNode[], files: FileAnalysis[]): SearchIndexEntry[] {
+  const index: SearchIndexEntry[] = [];
+
+  for (const node of nodes) {
+    index.push({
+      id: node.id,
+      label: node.label,
+      kind: node.kind,
+      path: node.path,
+      keywords: [node.label, node.kind, node.path ?? '', node.layer ?? ''].filter(Boolean),
+    });
+  }
+
+  for (const file of files) {
+    for (const hook of file.hooks.filter((h) => h.isCustom)) {
+      index.push({
+        id: `${file.id}:hook:${hook.name}`,
+        label: hook.name,
+        kind: 'hook',
+        path: file.relativePath,
+        keywords: [hook.name, 'hook', file.relativePath],
+      });
+    }
+  }
+
+  return index;
+}
+
+export function computeImportHeat(files: FileAnalysis[]): Map<string, number> {
+  const heat = new Map<string, number>();
+
+  for (const file of files) {
+    heat.set(file.id, 0);
+  }
+
+  for (const file of files) {
+    for (const imp of file.imports) {
+      if (imp.resolvedPath) {
+        const targetId = toFileId(imp.resolvedPath);
+        heat.set(targetId, (heat.get(targetId) ?? 0) + 1);
+      }
+    }
+  }
+
+  return heat;
+}

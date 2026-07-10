@@ -1,0 +1,42 @@
+{
+  "name": "arch-atlas",
+  "version": "0.1.3",
+  "description": "Interactive architecture explorer for React, Next.js, and React Native codebases",
+  "type": "module",
+  "bin": {
+    "arch-atlas": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "README.md", "assets"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "prepublishOnly": "cp ../../README.md ./README.md && mkdir -p assets && cp ../../assets/tutorial.gif ./assets/tutorial.gif && npm run build"
+  },
+  "keywords": [
+    "react",
+    "react-native",
+    "nextjs",
+    "expo",
+    "architecture",
+    "dependency-graph",
+    "codebase-explorer",
+    "developer-tools"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@arch-atlas/core": "0.1.1",
+    "@arch-atlas/server": "0.1.1",
+    "chalk": "^5.4.1",
+    "commander": "^12.1.0",
+    "ora": "^8.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

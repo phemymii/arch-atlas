@@ -1,0 +1,20 @@
+{
+  "name": "arch-atlas-workspace",
+  "version": "0.1.2",
+  "private": true,
+  "description": "Interactive architecture explorer for React, Next.js, and React Native codebases",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @arch-atlas/core && npm run build -w @arch-atlas/web && npm run build -w @arch-atlas/server && npm run build -w arch-atlas",
+    "dev": "npm run dev -w @arch-atlas/web",
+    "arch-atlas": "node packages/cli/dist/index.js",
+    "start": "npm run build && node packages/cli/dist/index.js",
+    "publish:packages": "npm run build && npm publish -w @arch-atlas/core --access public && npm publish -w @arch-atlas/server --access public && npm publish -w arch-atlas --access public"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
