@@ -1,6 +1,6 @@
 {
   "name": "@arch-atlas/server",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Fastify server for arch-atlas explorer",
   "type": "module",
   "main": "./dist/index.js",
@@ -19,7 +19,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@arch-atlas/core": "0.1.1",
+    "@arch-atlas/core": "0.1.3",
     "@fastify/cors": "^10.0.1",
     "@fastify/static": "^8.0.3",
     "@fastify/websocket": "^11.0.1",
@@ -31,5 +31,14 @@
     "@types/node": "^22.10.2",
     "@types/ws": "^8.5.13",
     "typescript": "^5.7.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/phemymii/arch-atlas.git",
+    "directory": "packages/server"
+  },
+  "homepage": "https://github.com/phemymii/arch-atlas#readme",
+  "bugs": {
+    "url": "https://github.com/phemymii/arch-atlas/issues"
   }
 }

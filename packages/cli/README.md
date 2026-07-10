@@ -6,7 +6,7 @@ Arch Atlas is an interactive architecture explorer for JavaScript and TypeScript
 
 Works with **React**, **Next.js**, **Expo**, **Expo Router**, and **React Native CLI** projects — including monorepos.
 
-![Arch Atlas demo](./assets/tutorial.gif)
+![Arch Atlas demo](https://raw.githubusercontent.com/phemymii/arch-atlas/main/assets/tutorial.gif)
 
 ```bash
 npm install -D arch-atlas
@@ -419,7 +419,7 @@ Arch Atlas is a monorepo:
 ### Clone and run locally
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/phemymii/arch-atlas.git
 cd arch-atlas
 npm install
 npm run build

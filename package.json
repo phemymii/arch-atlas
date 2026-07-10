@@ -4,6 +4,14 @@
   "private": true,
   "description": "Interactive architecture explorer for React, Next.js, and React Native codebases",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/phemymii/arch-atlas.git"
+  },
+  "homepage": "https://github.com/phemymii/arch-atlas#readme",
+  "bugs": {
+    "url": "https://github.com/phemymii/arch-atlas/issues"
+  },
   "workspaces": [
     "packages/*"
   ],
