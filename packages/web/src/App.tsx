@@ -30,9 +30,10 @@ export function App() {
         alignItems: 'center',
         gap: 16,
         padding: '0 16px',
-        borderBottom: '1px solid var(--border)',
+        borderBottom: 'none',
         background: 'var(--bg-glass)',
         backdropFilter: 'blur(16px)',
+        boxShadow: 'var(--shadow-soft)',
         flexShrink: 0,
         zIndex: 10,
       }}>

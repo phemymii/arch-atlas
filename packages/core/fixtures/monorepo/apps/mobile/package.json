@@ -1,0 +1,10 @@
+{
+  "name": "mobile",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "react": "18.3.1",
+    "react-native": "0.76.0",
+    "@fixture/ui": "*"
+  }
+}

@@ -43,11 +43,12 @@ export function SearchBar() {
         display: 'flex',
         alignItems: 'center',
         gap: 8,
-        background: 'var(--bg-tertiary)',
-        border: `1px solid ${focused ? 'var(--accent)' : 'var(--border)'}`,
+        background: focused ? 'var(--bg-elevated)' : 'var(--bg-tertiary)',
+        border: 'none',
         borderRadius: 'var(--radius-sm)',
         padding: '8px 12px',
-        transition: 'border-color 0.2s',
+        boxShadow: focused ? '0 0 0 2px var(--accent-glow)' : 'none',
+        transition: 'box-shadow 0.2s, background 0.2s',
       }}>
         <Search size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
         <input
@@ -88,8 +89,8 @@ export function SearchBar() {
               top: 'calc(100% + 4px)',
               left: 0,
               right: 0,
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border)',
+              background: 'var(--bg-elevated)',
+              border: 'none',
               borderRadius: 'var(--radius-sm)',
               boxShadow: 'var(--shadow)',
               zIndex: 100,
@@ -109,7 +110,6 @@ export function SearchBar() {
                   padding: '10px 14px',
                   background: 'transparent',
                   border: 'none',
-                  borderBottom: '1px solid var(--border)',
                   cursor: 'pointer',
                   textAlign: 'left',
                 }}

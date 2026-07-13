@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { X, ArrowRight, ArrowLeft, Zap, GitBranch, Package } from 'lucide-react';
+import { X, ArrowRight, ArrowLeft, Zap, GitBranch, Package, ExternalLink, Bomb } from 'lucide-react';
 import { useExplorerStore } from '../store/explorer';
-import { fetchFileDetail } from '../hooks/useGraphData';
+import { fetchFileDetail, fetchImpactTree } from '../hooks/useGraphData';
+import { openFileInEditor } from '../utils/export';
 
 interface FileDetail {
   file?: {
@@ -18,11 +19,27 @@ interface FileDetail {
   packages?: string[];
 }
 
+interface ImpactNode {
+  id: string;
+  label: string;
+  path?: string;
+  children: ImpactNode[];
+}
+
+interface ImpactResult {
+  rootId?: string;
+  depth?: number;
+  totalDependents?: number;
+  tree?: ImpactNode | null;
+  error?: string;
+}
+
 export function InspectorPanel() {
   const selectedNodeId = useExplorerStore((s) => s.selectedNodeId);
   const graph = useExplorerStore((s) => s.graph);
   const selectNode = useExplorerStore((s) => s.selectNode);
   const [detail, setDetail] = useState<FileDetail | null>(null);
+  const [impact, setImpact] = useState<ImpactResult | null>(null);
 
   const node = selectedNodeId
     ? graph?.nodes.find((n) => n.id === selectedNodeId) ?? null
@@ -31,17 +48,22 @@ export function InspectorPanel() {
   useEffect(() => {
     if (!node) {
       setDetail(null);
+      setImpact(null);
       return;
     }
 
     if (node.kind === 'package' || !node.path) {
       setDetail(null);
+      setImpact(null);
       return;
     }
 
     let cancelled = false;
     fetchFileDetail(node.id).then((data) => {
       if (!cancelled) setDetail(data?.error ? null : data);
+    });
+    fetchImpactTree(node.id, 3).then((data) => {
+      if (!cancelled) setImpact(data?.error ? null : data);
     });
     return () => { cancelled = true; };
   }, [node?.id, node?.path, node?.kind]);
@@ -52,7 +74,8 @@ export function InspectorPanel() {
         width: 320,
         background: 'var(--bg-glass)',
         backdropFilter: 'blur(16px)',
-        borderLeft: '1px solid var(--border)',
+        borderLeft: 'none',
+        boxShadow: 'var(--shadow-soft)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -79,7 +102,8 @@ export function InspectorPanel() {
         width: 320,
         background: 'var(--bg-glass)',
         backdropFilter: 'blur(16px)',
-        borderLeft: '1px solid var(--border)',
+        borderLeft: 'none',
+        boxShadow: 'var(--shadow-soft)',
         display: 'flex',
         flexDirection: 'column',
         flexShrink: 0,
@@ -88,7 +112,7 @@ export function InspectorPanel() {
     >
       <div style={{
         padding: '16px',
-        borderBottom: '1px solid var(--border)',
+        borderBottom: 'none',
         display: 'flex',
         alignItems: 'flex-start',
         justifyContent: 'space-between',
@@ -115,6 +139,29 @@ export function InspectorPanel() {
               {node.path}
             </div>
           )}
+          {node.path && (
+            <button
+              type="button"
+              onClick={() => void openFileInEditor(node.path!)}
+              style={{
+                marginTop: 8,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 11,
+                padding: '6px 10px',
+                borderRadius: 8,
+                border: 'none',
+                background: 'var(--bg-tertiary)',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+              }}
+            >
+              <ExternalLink size={12} />
+              Open in editor
+            </button>
+          )}
         </div>
         <button
           onClick={() => selectNode(null)}
@@ -138,6 +185,27 @@ export function InspectorPanel() {
               ))}
             </Section>
           </>
+        )}
+
+        {!isPackage && impact?.tree && (
+          <Section
+            title="Impact if changed"
+            icon={Bomb}
+            count={impact.totalDependents}
+          >
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 8 }}>
+              Reverse dependents (depth {impact.depth ?? 3})
+            </div>
+            {(impact.tree.children?.length ?? 0) === 0 ? (
+              <Item label="No importers in graph" />
+            ) : (
+              <ImpactTreeList
+                nodes={impact.tree.children}
+                depth={0}
+                onSelect={selectNode}
+              />
+            )}
+          </Section>
         )}
 
         {detail && !isPackage && (
@@ -236,6 +304,33 @@ export function InspectorPanel() {
         )}
       </div>
     </motion.aside>
+  );
+}
+
+function ImpactTreeList({
+  nodes,
+  depth,
+  onSelect,
+}: {
+  nodes: ImpactNode[];
+  depth: number;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <>
+      {nodes.map((n) => (
+        <div key={n.id} style={{ marginLeft: depth * 10 }}>
+          <Item
+            label={n.label}
+            sub={n.path}
+            onClick={() => onSelect(n.id)}
+          />
+          {n.children?.length > 0 && depth < 2 && (
+            <ImpactTreeList nodes={n.children} depth={depth + 1} onSelect={onSelect} />
+          )}
+        </div>
+      ))}
+    </>
   );
 }
 

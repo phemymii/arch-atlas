@@ -18,7 +18,7 @@ export function ThemeToggle() {
         width: 36,
         height: 36,
         background: 'var(--bg-tertiary)',
-        border: '1px solid var(--border)',
+        border: 'none',
         borderRadius: 'var(--radius-sm)',
         cursor: 'pointer',
         color: 'var(--text-secondary)',
@@ -26,11 +26,11 @@ export function ThemeToggle() {
         transition: 'all 0.15s',
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = 'var(--border-hover)';
+        e.currentTarget.style.background = 'var(--bg-elevated)';
         e.currentTarget.style.color = 'var(--text-primary)';
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = 'var(--border)';
+        e.currentTarget.style.background = 'var(--bg-tertiary)';
         e.currentTarget.style.color = 'var(--text-secondary)';
       }}
     >

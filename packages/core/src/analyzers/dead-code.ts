@@ -11,6 +11,7 @@ import type {
 } from '../types.js';
 import { toFileId } from '../parser.js';
 import { isFrameworkRoute } from './framework-routes.js';
+import { findPlatformSiblings } from '../platform-files.js';
 
 export function detectDeadCode(
   files: FileAnalysis[],
@@ -20,6 +21,8 @@ export function detectDeadCode(
   const importedBy = new Map<string, Set<string>>();
   const entryIds = new Set(entryPoints.map(toFileId));
   const reachable = new Set<string>();
+  const knownPaths = files.map((f) => f.path);
+  const pathById = new Map(files.map((f) => [f.id, f.path]));
 
   // Framework routes are entry points even when never imported
   for (const file of files) {
@@ -31,11 +34,10 @@ export function detectDeadCode(
   for (const file of files) {
     if (!importedBy.has(file.id)) importedBy.set(file.id, new Set());
     for (const imp of file.imports) {
-      if (imp.resolvedPath) {
-        const targetId = toFileId(imp.resolvedPath);
-        if (!importedBy.has(targetId)) importedBy.set(targetId, new Set());
-        importedBy.get(targetId)!.add(file.id);
-      }
+      if (imp.isTypeOnly || !imp.resolvedPath) continue;
+      const targetId = toFileId(imp.resolvedPath);
+      if (!importedBy.has(targetId)) importedBy.set(targetId, new Set());
+      importedBy.get(targetId)!.add(file.id);
     }
   }
 
@@ -52,9 +54,19 @@ export function detectDeadCode(
       if (!file) continue;
 
       for (const imp of file.imports) {
-        if (imp.resolvedPath) {
-          const targetId = toFileId(imp.resolvedPath);
-          if (!reachable.has(targetId)) stack.push(targetId);
+        if (imp.isTypeOnly || !imp.resolvedPath) continue;
+        const targetId = toFileId(imp.resolvedPath);
+        if (!reachable.has(targetId)) stack.push(targetId);
+      }
+
+      // Metro/Expo: importing Foo also loads Foo.ios / Foo.web / Foo.android / …
+      const filePath = pathById.get(id);
+      if (filePath) {
+        for (const sibling of findPlatformSiblings(filePath, knownPaths)) {
+          const siblingId = toFileId(sibling);
+          if (fileById.has(siblingId) && !reachable.has(siblingId)) {
+            stack.push(siblingId);
+          }
         }
       }
     }
@@ -67,11 +79,9 @@ export function detectDeadCode(
   for (const file of files) {
     const importers = importedBy.get(file.id);
     const isFrameworkEntry = isFrameworkRoute(file.relativePath, projectType);
-    const isUnused =
-      !importers?.size &&
-      !entryIds.has(file.id) &&
-      !reachable.has(file.id) &&
-      !isFrameworkEntry;
+    const isEntry = entryIds.has(file.id);
+    const isReachable = reachable.has(file.id);
+    const isUnused = !isEntry && !isReachable && !isFrameworkEntry;
 
     if (isUnused) {
       let kind: DeadCodeItem['kind'] = 'file';
@@ -80,11 +90,70 @@ export function detectDeadCode(
       else if (file.isProvider) kind = 'provider';
       else if (file.components.length) kind = 'component';
 
+      const importerPaths = [...(importers ?? [])]
+        .map((id) => fileById.get(id)?.relativePath)
+        .filter((p): p is string => !!p)
+        .slice(0, 8);
+
+      const filePath = pathById.get(file.id)!;
+      const siblings = findPlatformSiblings(filePath, knownPaths);
+      const liveSibling = siblings.find((s) => reachable.has(toFileId(s)));
+
+      const checks: DeadCodeItem['explanation']['checks'] = [
+        {
+          id: 'entry',
+          label: 'Entry point',
+          ok: false,
+          detail: 'Not listed as an app entry (index, App, middleware, …)',
+        },
+        {
+          id: 'framework-route',
+          label: 'Framework route',
+          ok: false,
+          detail: isFrameworkEntry
+            ? 'Loaded by framework convention'
+            : 'Not a Next.js / Expo Router convention file',
+        },
+        {
+          id: 'reachable',
+          label: 'Reachable from entries',
+          ok: false,
+          detail: 'No import path from any entry point reaches this file',
+        },
+        {
+          id: 'importers',
+          label: 'Direct importers',
+          ok: false,
+          detail: importerPaths.length
+            ? `Imported by ${importerPaths.length} unreachable file(s): ${importerPaths.join(', ')}`
+            : 'No other scanned files import this module',
+        },
+        {
+          id: 'platform-sibling',
+          label: 'Platform sibling of a live file',
+          ok: false,
+          detail: liveSibling
+            ? `Unexpected: sibling ${path.basename(liveSibling)} is live`
+            : siblings.length
+              ? `Platform variants exist (${siblings.map((s) => path.basename(s)).join(', ')}) but none are reachable`
+              : 'No .ios / .android / .web / .native siblings',
+        },
+      ];
+
+      const reason = importerPaths.length
+        ? 'Only imported by unreachable modules'
+        : 'Never imported';
+
       dead.push({
         id: file.id,
         path: file.relativePath,
         kind,
-        reason: 'Never imported',
+        reason,
+        explanation: {
+          summary: reason,
+          checks,
+          importerPaths,
+        },
       });
     }
   }
@@ -227,6 +296,7 @@ export function computeImportHeat(files: FileAnalysis[]): Map<string, number> {
 
   for (const file of files) {
     for (const imp of file.imports) {
+      if (imp.isTypeOnly) continue;
       if (imp.resolvedPath) {
         const targetId = toFileId(imp.resolvedPath);
         heat.set(targetId, (heat.get(targetId) ?? 0) + 1);

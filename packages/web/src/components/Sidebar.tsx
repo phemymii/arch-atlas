@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import {
-  Map, Layers, Package, Skull, FolderTree, PanelLeftClose, PanelLeft,
+  Map, Layers, Package, Skull, FolderTree, PanelLeftClose, PanelLeft, Boxes,
 } from 'lucide-react';
 import { useExplorerStore, type ViewMode } from '../store/explorer';
 
@@ -8,6 +8,7 @@ const VIEWS: { id: ViewMode; label: string; icon: typeof Map }[] = [
   { id: 'graph', label: 'Architecture', icon: Map },
   { id: 'navigation', label: 'Navigation', icon: Layers },
   { id: 'packages', label: 'Packages', icon: Package },
+  { id: 'boundaries', label: 'Boundaries', icon: Boxes },
   { id: 'dead-code', label: 'Dead Code', icon: Skull },
   { id: 'folders', label: 'Folders', icon: FolderTree },
 ];
@@ -30,11 +31,12 @@ export function Sidebar() {
           zIndex: 10,
           background: 'var(--bg-glass)',
           backdropFilter: 'blur(12px)',
-          border: '1px solid var(--border)',
+          border: 'none',
           borderRadius: 'var(--radius-sm)',
           padding: 8,
           cursor: 'pointer',
           color: 'var(--text-secondary)',
+          boxShadow: 'var(--shadow-soft)',
         }}
       >
         <PanelLeft size={18} />
@@ -50,7 +52,8 @@ export function Sidebar() {
         width: 240,
         background: 'var(--bg-glass)',
         backdropFilter: 'blur(16px)',
-        borderRight: '1px solid var(--border)',
+        borderRight: 'none',
+        boxShadow: 'var(--shadow-soft)',
         display: 'flex',
         flexDirection: 'column',
         flexShrink: 0,
@@ -58,7 +61,7 @@ export function Sidebar() {
     >
       <div style={{
         padding: '16px',
-        borderBottom: '1px solid var(--border)',
+        borderBottom: 'none',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -93,8 +96,8 @@ export function Sidebar() {
               gap: 10,
               width: '100%',
               padding: '10px 12px',
-              background: viewMode === id ? 'rgba(139, 92, 246, 0.15)' : 'transparent',
-              border: viewMode === id ? '1px solid rgba(139, 92, 246, 0.3)' : '1px solid transparent',
+              background: viewMode === id ? 'var(--accent-glow)' : 'transparent',
+              border: 'none',
               borderRadius: 'var(--radius-sm)',
               cursor: 'pointer',
               color: viewMode === id ? 'var(--accent-hover)' : 'var(--text-secondary)',
@@ -111,7 +114,7 @@ export function Sidebar() {
       </nav>
 
       {graph && (
-        <div style={{ padding: '16px', borderTop: '1px solid var(--border)' }}>
+        <div style={{ padding: '16px', background: 'var(--bg-tertiary)' }}>
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 8 }}>STATS</div>
           {[
             ['Files', graph.stats.totalFiles],

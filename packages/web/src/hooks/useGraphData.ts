@@ -59,3 +59,9 @@ export async function fetchPackageDetail(name: string) {
   const res = await fetch(`/api/package/${encodeURIComponent(name)}`);
   return res.json();
 }
+
+export async function fetchImpactTree(fileId: string, depth = 3) {
+  const id = fileId.startsWith('file:') ? fileId.slice(5) : fileId;
+  const res = await fetch(`/api/impact/${encodeURIComponent(id)}?depth=${depth}`);
+  return res.json();
+}

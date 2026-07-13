@@ -26,8 +26,8 @@ export function NavigationView() {
             <button
               onClick={() => selectNode(route.id)}
               style={{
-                background: 'rgba(6, 182, 212, 0.15)',
-                border: '1px solid rgba(6, 182, 212, 0.3)',
+                background: 'rgba(6, 182, 212, 0.12)',
+                border: 'none',
                 borderRadius: 12,
                 padding: '14px 28px',
                 cursor: 'pointer',
@@ -37,9 +37,10 @@ export function NavigationView() {
                 minWidth: 180,
                 textAlign: 'center',
                 transition: 'all 0.15s',
+                boxShadow: 'var(--shadow-soft)',
               }}
-              onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#06B6D4'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'rgba(6, 182, 212, 0.3)'; }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(6, 182, 212, 0.22)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(6, 182, 212, 0.12)'; }}
             >
               {route.name}
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>

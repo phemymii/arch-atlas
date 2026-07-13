@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { ProjectType } from '../types.js';
+import { stripPlatformSuffix } from '../platform-files.js';
 
 const SOURCE_EXTS = new Set(['.tsx', '.ts', '.jsx', '.js']);
 
@@ -32,8 +33,10 @@ function hasSegment(normalized: string, segment: string): boolean {
   return new RegExp(`(^|/)${segment}/`).test(normalized);
 }
 
+/** Basename without extension and Metro platform suffix (page.web → page). */
 function fileSegmentName(normalized: string): string {
-  return path.basename(normalized, path.extname(normalized));
+  const stem = path.basename(normalized, path.extname(normalized));
+  return stripPlatformSuffix(stem);
 }
 
 export function isNextJsPagesRoute(relativePath: string): boolean {

@@ -18,9 +18,10 @@ export function FoldersView() {
               key={folder.path}
               style={{
                 padding: '16px',
-                background: `rgba(139, 92, 246, ${intensity * 0.15})`,
-                border: `1px solid rgba(139, 92, 246, ${intensity * 0.3 + 0.1})`,
+                background: `rgba(139, 92, 246, ${0.06 + intensity * 0.18})`,
+                border: 'none',
                 borderRadius: 'var(--radius-sm)',
+                boxShadow: 'var(--shadow-soft)',
               }}
             >
               <div style={{

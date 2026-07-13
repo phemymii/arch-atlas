@@ -1,6 +1,6 @@
 {
   "name": "arch-atlas",
-  "version": "0.1.5",
+  "version": "0.1.4",
   "description": "Interactive architecture explorer for React, Next.js, and React Native codebases",
   "type": "module",
   "bin": {
@@ -8,7 +8,10 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
@@ -35,8 +38,8 @@
     "url": "https://github.com/phemymii/arch-atlas/issues"
   },
   "dependencies": {
-    "@arch-atlas/core": "0.1.3",
-    "@arch-atlas/server": "0.1.3",
+    "@arch-atlas/core": "0.1.4",
+    "@arch-atlas/server": "0.1.4",
     "chalk": "^5.4.1",
     "commander": "^12.1.0",
     "ora": "^8.1.1"

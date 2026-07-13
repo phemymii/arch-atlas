@@ -128,8 +128,23 @@ export interface ImportInfo {
   specifiers: string[];
   isDefault: boolean;
   isDynamic: boolean;
+  /** `import type` / `export type` — not a runtime dependency */
+  isTypeOnly: boolean;
   resolvedPath?: string;
   isPackage: boolean;
+}
+
+export interface DeadCodeCheck {
+  id: 'entry' | 'framework-route' | 'reachable' | 'importers' | 'platform-sibling';
+  label: string;
+  ok: boolean;
+  detail?: string;
+}
+
+export interface DeadCodeExplanation {
+  summary: string;
+  checks: DeadCodeCheck[];
+  importerPaths: string[];
 }
 
 export interface DeadCodeItem {
@@ -137,6 +152,7 @@ export interface DeadCodeItem {
   path: string;
   kind: NodeKind;
   reason: string;
+  explanation: DeadCodeExplanation;
 }
 
 export interface CircularDependency {
@@ -153,6 +169,8 @@ export interface ProjectConfig {
   workspaces: string[];
   aliases: Record<string, string>;
   entryPoints: string[];
+  /** Effective ignore patterns (defaults + .arch-atlasignore) */
+  ignorePatterns?: string[];
 }
 
 export interface FolderStats {
@@ -171,6 +189,22 @@ export interface SearchIndexEntry {
   keywords: string[];
 }
 
+export interface PackageBoundaryEdge {
+  fromPackage: string;
+  toPackage: string;
+  fromFile: string;
+  toFile: string;
+  isDeepImport: boolean;
+}
+
+export interface PackageBoundaryReport {
+  packages: string[];
+  edges: PackageBoundaryEdge[];
+  deepImports: PackageBoundaryEdge[];
+  dependents: Record<string, string[]>;
+  dependencies: Record<string, string[]>;
+}
+
 export interface ArchitectureGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
@@ -180,6 +214,7 @@ export interface ArchitectureGraph {
   assets: AssetInfo[];
   deadCode: DeadCodeItem[];
   circularDependencies: CircularDependency[];
+  packageBoundaries: PackageBoundaryReport;
   folders: FolderStats[];
   searchIndex: SearchIndexEntry[];
   config: ProjectConfig;
@@ -196,6 +231,7 @@ export interface ArchitectureGraph {
 
 export interface ScanOptions {
   root: string;
+  pull?: string;
   incremental?: boolean;
   changedFiles?: string[];
   cache?: Map<string, FileAnalysis>;

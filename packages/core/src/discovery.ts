@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ProjectConfig, ProjectType } from './types.js';
 import { isFrameworkRoute } from './analyzers/framework-routes.js';
+import { loadIgnoreMatcher, type IgnoreMatcher } from './ignore.js';
 
 const RN_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js'];
 const IGNORE_DIRS = new Set([
@@ -37,7 +38,8 @@ export function discoverProject(root: string): ProjectConfig {
   const packageManager = detectPackageManager(resolved);
   const { isMonorepo, workspaces } = detectMonorepo(resolved, pkg);
   const aliases = resolveAliases(resolved, pkg);
-  const entryPoints = findEntryPoints(resolved, type);
+  const ignore = loadIgnoreMatcher(resolved);
+  const entryPoints = findEntryPoints(resolved, type, ignore);
 
   return {
     root: resolved,
@@ -48,6 +50,7 @@ export function discoverProject(root: string): ProjectConfig {
     workspaces,
     aliases,
     entryPoints,
+    ignorePatterns: ignore.patterns,
   };
 }
 
@@ -142,36 +145,73 @@ function resolveAliases(root: string, pkg: Record<string, unknown> | null): Reco
   return aliases;
 }
 
-function findEntryPoints(root: string, type: ProjectType): string[] {
+function findEntryPoints(root: string, type: ProjectType, ignore?: IgnoreMatcher): string[] {
   const candidates = [
     'index.js',
     'index.ts',
     'index.tsx',
     'App.tsx',
     'App.js',
+    'App.jsx',
     'src/index.tsx',
+    'src/index.ts',
+    'src/index.js',
     'src/App.tsx',
+    'src/App.js',
     'app/_layout.tsx',
+    'app/_layout.js',
     'app/index.tsx',
+    'app/index.js',
     'pages/_app.tsx',
     'pages/_app.ts',
     'pages/_app.jsx',
     'pages/_app.js',
     'pages/_document.tsx',
     'src/pages/_app.tsx',
+    'src/app/layout.tsx',
+    'src/app/layout.js',
     'middleware.ts',
+    'middleware.js',
     'src/middleware.ts',
+    'src/middleware.js',
+    'instrumentation.ts',
+    'instrumentation.js',
   ];
 
   const found: string[] = [];
   for (const candidate of candidates) {
     const full = path.join(root, candidate);
-    if (fs.existsSync(full)) found.push(full);
+    if (fs.existsSync(full) && !ignore?.ignores(candidate)) found.push(full);
+  }
+
+  // package.json "main" / "react-native" / "expo"."entryPoint"
+  const pkg = readJson(path.join(root, 'package.json'));
+  if (pkg) {
+    for (const field of ['main', 'react-native', 'module'] as const) {
+      const value = pkg[field];
+      if (typeof value === 'string') {
+        const full = path.resolve(root, value);
+        const relative = path.relative(root, full).replace(/\\/g, '/');
+        if (fs.existsSync(full) && !ignore?.ignores(relative)) found.push(full);
+      }
+    }
+    const expo = pkg.expo as Record<string, unknown> | undefined;
+    if (typeof expo?.entryPoint === 'string') {
+      const full = path.resolve(root, expo.entryPoint);
+      const relative = path.relative(root, full).replace(/\\/g, '/');
+      if (fs.existsSync(full) && !ignore?.ignores(relative)) found.push(full);
+    }
+  }
+
+  // app.config.js / app.config.ts — Expo config plugins often register entries
+  for (const configName of ['app.config.ts', 'app.config.js', 'app.config.mjs']) {
+    const full = path.join(root, configName);
+    if (fs.existsSync(full) && !ignore?.ignores(configName)) found.push(full);
   }
 
   if (type === 'expo-router' && fs.existsSync(path.join(root, 'app'))) {
     const appDir = path.join(root, 'app');
-    walkDir(appDir, (file) => {
+    walkDir(appDir, root, ignore, (file) => {
       const relative = path.relative(root, file);
       if (isFrameworkRoute(relative, type)) {
         found.push(file);
@@ -184,16 +224,23 @@ function findEntryPoints(root: string, type: ProjectType): string[] {
     for (const dirName of routeDirs) {
       const dir = path.join(root, dirName);
       if (!fs.existsSync(dir)) continue;
-      walkDir(dir, (file) => {
+      walkDir(dir, root, ignore, (file) => {
         const relative = path.relative(root, file);
         if (isFrameworkRoute(relative, type)) {
           found.push(file);
         }
       });
     }
-    for (const rootFile of ['middleware.ts', 'middleware.js', 'instrumentation.ts', 'instrumentation.js']) {
+    for (const rootFile of [
+      'middleware.ts',
+      'middleware.js',
+      'instrumentation.ts',
+      'instrumentation.js',
+      'src/middleware.ts',
+      'src/middleware.js',
+    ]) {
       const full = path.join(root, rootFile);
-      if (fs.existsSync(full)) found.push(full);
+      if (fs.existsSync(full) && !ignore?.ignores(rootFile)) found.push(full);
     }
   }
 
@@ -202,6 +249,7 @@ function findEntryPoints(root: string, type: ProjectType): string[] {
 
 export function collectSourceFiles(root: string, workspaces: string[] = []): string[] {
   const files: string[] = [];
+  const ignore = loadIgnoreMatcher(root);
   const dirsToScan = workspaces.length > 0
     ? workspaces.flatMap((ws) => {
         const pattern = ws.replace('**/*', '').replace('/*', '');
@@ -212,7 +260,7 @@ export function collectSourceFiles(root: string, workspaces: string[] = []): str
 
   const seen = new Set<string>();
   for (const dir of [...new Set(dirsToScan)]) {
-    walkDir(dir, (file) => {
+    walkDir(dir, root, ignore, (file) => {
       const ext = path.extname(file);
       if (!RN_EXTENSIONS.includes(ext)) return;
       if (seen.has(file)) return;
@@ -224,15 +272,24 @@ export function collectSourceFiles(root: string, workspaces: string[] = []): str
   return files;
 }
 
-function walkDir(dir: string, onFile: (file: string) => void): void {
+function walkDir(
+  dir: string,
+  root: string,
+  ignore: IgnoreMatcher | undefined,
+  onFile: (file: string) => void,
+): void {
   if (!fs.existsSync(dir)) return;
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   for (const entry of entries) {
     if (IGNORE_DIRS.has(entry.name)) continue;
     const full = path.join(dir, entry.name);
+    const relative = path.relative(root, full).replace(/\\/g, '/');
+
     if (entry.isDirectory()) {
-      walkDir(full, onFile);
+      if (ignore?.ignoresDirectory(relative)) continue;
+      walkDir(full, root, ignore, onFile);
     } else if (entry.isFile()) {
+      if (ignore?.ignores(relative)) continue;
       onFile(full);
     }
   }
@@ -241,8 +298,9 @@ function walkDir(dir: string, onFile: (file: string) => void): void {
 export function collectAssets(root: string): string[] {
   const assetExts = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ttf', '.otf', '.woff', '.woff2', '.mp4', '.mp3', '.wav', '.json', '.lottie'];
   const assets: string[] = [];
+  const ignore = loadIgnoreMatcher(root);
 
-  walkDir(root, (file) => {
+  walkDir(root, root, ignore, (file) => {
     const ext = path.extname(file).toLowerCase();
     if (assetExts.includes(ext) && !file.includes('node_modules')) {
       assets.push(file);

@@ -12,6 +12,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { nodeTypes } from './ArchNode';
+import { GraphToolbar } from './GraphToolbar';
 import { useExplorerStore } from '../store/explorer';
 import { layoutGraph } from '../utils/layout';
 import type { GraphEdge } from '@arch-atlas/core';
@@ -65,11 +66,39 @@ function getEdgeStyle(role: EdgeRole, isCircular: boolean, showCircular: boolean
   };
 }
 
+function collectNeighborhood(
+  edges: GraphEdge[],
+  startId: string,
+  hops: number,
+): Set<string> {
+  const ids = new Set<string>([startId]);
+  let frontier = new Set<string>([startId]);
+
+  for (let hop = 0; hop < hops; hop++) {
+    const next = new Set<string>();
+    for (const edge of edges) {
+      if (frontier.has(edge.source) && !ids.has(edge.target)) {
+        next.add(edge.target);
+      }
+      if (frontier.has(edge.target) && !ids.has(edge.source)) {
+        next.add(edge.source);
+      }
+    }
+    for (const id of next) ids.add(id);
+    frontier = next;
+    if (frontier.size === 0) break;
+  }
+
+  return ids;
+}
+
 export function ArchitectureGraph() {
   const graph = useExplorerStore((s) => s.graph);
   const selectedNodeId = useExplorerStore((s) => s.selectedNodeId);
   const selectNode = useExplorerStore((s) => s.selectNode);
   const filterKind = useExplorerStore((s) => s.filterKind);
+  const filterLayer = useExplorerStore((s) => s.filterLayer);
+  const focusHops = useExplorerStore((s) => s.focusHops);
   const showCircular = useExplorerStore((s) => s.showCircular);
 
   const selectedNode = selectedNodeId
@@ -81,18 +110,30 @@ export function ArchitectureGraph() {
 
   const filteredGraph = useMemo(() => {
     if (!graph) return null;
-    if (filterKind === 'all') return graph;
 
-    const filteredNodes = graph.nodes.filter(
-      (n) => n.kind === filterKind || n.kind === 'layer',
-    );
-    const nodeIds = new Set(filteredNodes.map((n) => n.id));
-    const filteredEdges = graph.edges.filter(
+    let filteredNodes = graph.nodes.filter((n) => {
+      if (n.kind === 'layer') return true;
+      if (filterKind !== 'all' && n.kind !== filterKind) return false;
+      if (filterLayer !== 'all' && n.layer && n.layer !== filterLayer) return false;
+      return true;
+    });
+
+    let nodeIds = new Set(filteredNodes.map((n) => n.id));
+    let filteredEdges = graph.edges.filter(
       (e) => nodeIds.has(e.source) && nodeIds.has(e.target),
     );
 
+    if (focusHops && selectedNodeId && nodeIds.has(selectedNodeId)) {
+      const neighborhood = collectNeighborhood(filteredEdges, selectedNodeId, focusHops);
+      filteredNodes = filteredNodes.filter((n) => neighborhood.has(n.id) || n.kind === 'layer');
+      nodeIds = new Set(filteredNodes.map((n) => n.id));
+      filteredEdges = filteredEdges.filter(
+        (e) => nodeIds.has(e.source) && nodeIds.has(e.target),
+      );
+    }
+
     return { ...graph, nodes: filteredNodes, edges: filteredEdges };
-  }, [graph, filterKind]);
+  }, [graph, filterKind, filterLayer, focusHops, selectedNodeId]);
 
   const connectedNodeIds = useMemo(() => {
     if (!selectedNodeId || !filteredGraph) return new Set<string>();
@@ -114,7 +155,7 @@ export function ArchitectureGraph() {
       positioned.map((n) => {
         const isSelected = n.id === selectedNodeId;
         const isConnected = connectedNodeIds.has(n.id);
-        const isDimmed = hasSelection && !isConnected;
+        const isDimmed = hasSelection && !isConnected && !focusHops;
 
         return {
           id: n.id,
@@ -143,7 +184,7 @@ export function ArchitectureGraph() {
       filteredGraph.edges.map((e) => {
         const role = getEdgeRole(e, selectedNodeId);
         const isHighlighted = role !== 'none';
-        const style = getEdgeStyle(role, !!e.isCircular, showCircular, hasSelection);
+        const style = getEdgeStyle(role, !!e.isCircular, showCircular, hasSelection && !focusHops);
 
         return {
           id: e.id,
@@ -167,7 +208,7 @@ export function ArchitectureGraph() {
         };
       }),
     );
-  }, [filteredGraph, selectedNodeId, showCircular, connectedNodeIds, setNodes, setEdges]);
+  }, [filteredGraph, selectedNodeId, showCircular, connectedNodeIds, focusHops, setNodes, setEdges]);
 
   const onNodeClick = useCallback(
     (_: React.MouseEvent, node: Node) => selectNode(node.id),
@@ -180,6 +221,8 @@ export function ArchitectureGraph() {
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+      <GraphToolbar />
+
       {selectedNodeId && selectedNode && (
         <div style={{
           position: 'absolute',
@@ -188,11 +231,11 @@ export function ArchitectureGraph() {
           zIndex: 20,
           background: 'var(--bg-glass)',
           backdropFilter: 'blur(12px)',
-          border: '1px solid var(--border)',
+          border: 'none',
           borderRadius: 'var(--radius-sm)',
           padding: '10px 14px',
           fontSize: 12,
-          boxShadow: 'var(--shadow)',
+          boxShadow: 'var(--shadow-soft)',
           display: 'flex',
           flexDirection: 'column',
           gap: 6,
@@ -224,6 +267,16 @@ export function ArchitectureGraph() {
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--bg-dots)" />
         <Controls showInteractive={false} />
         <MiniMap
+          pannable
+          zoomable
+          nodeStrokeWidth={2}
+          maskStrokeColor="var(--accent)"
+          maskStrokeWidth={2}
+          maskColor="var(--minimap-mask)"
+          style={{
+            width: 180,
+            height: 120,
+          }}
           nodeColor={(n) => {
             const kind = (n.data as { kind?: string })?.kind;
             const colors: Record<string, string> = {
@@ -232,7 +285,6 @@ export function ArchitectureGraph() {
             };
             return colors[kind ?? ''] ?? '#374151';
           }}
-          maskColor="var(--minimap-mask)"
         />
       </ReactFlow>
     </div>

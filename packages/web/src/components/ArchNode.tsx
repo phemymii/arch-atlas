@@ -34,26 +34,18 @@ const KIND_CONFIG: Record<NodeKind, { icon: typeof Box; color: string; bg: strin
   layer: { icon: Layers, color: '#A78BFA', bg: 'rgba(167, 139, 250, 0.1)' },
 };
 
-function heatBorder(heat: number): string {
-  if (heat > 0.7) return 'rgba(139, 92, 246, 0.8)';
-  if (heat > 0.4) return 'rgba(139, 92, 246, 0.4)';
-  if (heat > 0.1) return 'rgba(139, 92, 246, 0.2)';
-  return 'var(--node-border-default)';
-}
-
-export const ArchNode = memo(({ data, selected }: NodeProps) => {
+function ArchNodeComponent({ data, selected }: NodeProps) {
   const nodeData = data as ArchNodeData;
   const config = KIND_CONFIG[nodeData.kind] ?? KIND_CONFIG.file;
   const Icon = config.icon;
-  const heat = nodeData.heat ?? 0;
   const isDimmed = nodeData.isDimmed ?? false;
   const isConnected = nodeData.isConnected ?? false;
 
   const borderColor = selected
     ? config.color
     : isConnected
-      ? 'var(--accent)'
-      : heatBorder(heat);
+      ? `${config.color}66`
+      : 'transparent';
 
   return (
     <>
@@ -66,20 +58,23 @@ export const ArchNode = memo(({ data, selected }: NodeProps) => {
         }}
         transition={{ duration: 0.2 }}
         style={{
-          background: nodeData.kind === 'layer' ? 'transparent' : config.bg,
-          border: `1px solid ${borderColor}`,
-          borderRadius: nodeData.kind === 'layer' ? 16 : 10,
+          background: nodeData.kind === 'layer'
+            ? 'transparent'
+            : selected
+              ? config.bg
+              : 'var(--bg-elevated)',
+          border: selected || isConnected ? `1.5px solid ${borderColor}` : '1.5px solid transparent',
+          borderRadius: nodeData.kind === 'layer' ? 16 : 12,
           padding: nodeData.kind === 'layer' ? '12px 20px' : '10px 14px',
           minWidth: nodeData.kind === 'layer' ? 160 : 120,
-          backdropFilter: 'blur(8px)',
           boxShadow: selected
-            ? `0 0 20px ${config.color}40`
+            ? `0 0 24px ${config.color}35, var(--shadow-soft)`
             : isConnected
-              ? '0 0 12px var(--accent-glow)'
-              : '0 2px 8px var(--node-shadow)',
+              ? `0 0 16px ${config.color}22, var(--shadow-soft)`
+              : 'var(--shadow-soft)',
           cursor: 'pointer',
           position: 'relative',
-          transition: 'opacity 0.2s, box-shadow 0.2s, border-color 0.2s',
+          transition: 'opacity 0.2s, box-shadow 0.2s, border-color 0.2s, background 0.2s',
         }}
       >
         {nodeData.isCircular && (
@@ -120,8 +115,9 @@ export const ArchNode = memo(({ data, selected }: NodeProps) => {
       <Handle type="source" position={Position.Bottom} style={{ opacity: 0 }} />
     </>
   );
-});
+}
 
+export const ArchNode = memo(ArchNodeComponent);
 ArchNode.displayName = 'ArchNode';
 
 export const nodeTypes = { arch: ArchNode };

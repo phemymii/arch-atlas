@@ -12,13 +12,17 @@ import {
   getFileDetail,
   getPackageDetail,
   getDependencyTree,
+  getImpactTree,
+  loadIgnoreMatcher,
   type ArchitectureGraph,
   type FileAnalysis,
 } from '@arch-atlas/core';
+import { openInEditor } from './open-editor.js';
 
 export interface ServerOptions {
   projectRoot: string;
   port?: number;
+  pull?: string;
   openBrowser?: boolean;
   watch?: boolean;
   webDistPath?: string;
@@ -27,6 +31,7 @@ export interface ServerOptions {
 export interface ServerInstance {
   url: string;
   port: number;
+  graph: ArchitectureGraph;
   close: () => Promise<void>;
   rescan: () => Promise<ArchitectureGraph>;
 }
@@ -37,6 +42,7 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   const {
     projectRoot,
     port = DEFAULT_PORT,
+    pull,
     openBrowser = true,
     watch = true,
     webDistPath,
@@ -46,6 +52,7 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   let graph: ArchitectureGraph | null = null;
   const fileCache = new Map<string, FileAnalysis>();
   const wsClients = new Set<{ send: (data: string) => void }>();
+  const ignore = loadIgnoreMatcher(projectRoot);
 
   await app.register(cors, { origin: true });
   await app.register(websocket);
@@ -66,6 +73,7 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   async function doScan(incremental = false, changedFiles?: string[]): Promise<ArchitectureGraph> {
     graph = await scanProject({
       root: projectRoot,
+      pull,
       incremental,
       changedFiles,
       cache: fileCache,
@@ -73,7 +81,6 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     return graph;
   }
 
-  // API routes
   app.get('/api/health', async () => ({ status: 'ok', project: projectRoot }));
 
   app.get('/api/graph', async () => {
@@ -107,6 +114,20 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     return getDependencyTree(graph!, id, depth);
   });
 
+  app.get('/api/impact/*', async (req) => {
+    if (!graph) await doScan();
+    const wildcard = (req.params as Record<string, string>)['*'] ?? '';
+    const fileId = decodeURIComponent(wildcard);
+    const depth = parseInt((req.query as { depth?: string }).depth ?? '3', 10);
+    const id = fileId.startsWith('file:') ? fileId : `file:${fileId}`;
+    return getImpactTree(graph!, id, depth) ?? { error: 'File not found' };
+  });
+
+  app.get('/api/boundaries', async () => {
+    if (!graph) await doScan();
+    return graph!.packageBoundaries;
+  });
+
   app.get('/api/search', async (req) => {
     if (!graph) await doScan();
     const q = ((req.query as { q?: string }).q ?? '').toLowerCase();
@@ -135,7 +156,19 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     return { ok: true, stats: result.stats };
   });
 
-  // WebSocket for live updates
+  app.post<{ Body: { path?: string } }>('/api/open', async (req) => {
+    const filePath = req.body?.path;
+    if (!filePath || typeof filePath !== 'string') {
+      return { ok: false, error: 'Missing path' };
+    }
+
+    const absolute = path.isAbsolute(filePath)
+      ? filePath
+      : path.join(projectRoot, filePath);
+
+    return openInEditor(absolute, projectRoot);
+  });
+
   app.get('/ws', { websocket: true }, (socket) => {
     wsClients.add(socket);
     if (graph) {
@@ -156,11 +189,22 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     }
   }
 
-  // Filesystem watcher
   let watcher: FSWatcher | null = null;
   if (watch) {
     watcher = chokidar.watch(projectRoot, {
-      ignored: /(node_modules|\.git|dist|build|\.expo|android|ios)/,
+      ignored: (p: string) => {
+        if (/(node_modules|\.git|dist|build|\.expo|android|ios)/.test(p)) return true;
+        const relative = path.relative(projectRoot, p).replace(/\\/g, '/');
+        if (!relative || relative.startsWith('..')) return false;
+        try {
+          if (fs.existsSync(p) && fs.statSync(p).isDirectory()) {
+            return ignore.ignoresDirectory(relative);
+          }
+        } catch {
+          // ignore
+        }
+        return ignore.ignores(relative);
+      },
       persistent: true,
       ignoreInitial: true,
     });
@@ -185,7 +229,6 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     watcher.on('unlink', handleChange);
   }
 
-  // SPA fallback
   app.setNotFoundHandler(async (req, reply) => {
     if (req.url.startsWith('/api/') || req.url.startsWith('/ws')) {
       return reply.status(404).send({ error: 'Not found' });
@@ -196,8 +239,7 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     return reply.status(404).send({ error: 'Web UI not built. Run npm run build.' });
   });
 
-  // Initial scan
-  await doScan();
+  const initialGraph = await doScan();
 
   await app.listen({ port, host: '127.0.0.1' });
   const url = `http://localhost:${port}`;
@@ -209,6 +251,7 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   return {
     url,
     port,
+    graph: initialGraph,
     close: async () => {
       if (watcher) await watcher.close();
       await app.close();

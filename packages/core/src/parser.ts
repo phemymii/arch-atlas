@@ -1,5 +1,4 @@
 import path from 'node:path';
-import fs from 'node:fs';
 import { Project, SyntaxKind, Node, type SourceFile } from 'ts-morph';
 import type {
   ArchitectureLayer,
@@ -11,6 +10,7 @@ import type {
   StateLibrary,
 } from './types.js';
 import { isFrameworkRoute, isNextJsPagesRoute, isNextJsAppRouterFile } from './analyzers/framework-routes.js';
+import { expandPlatformVariantsOnDisk, tryResolveWithPlatforms } from './platform-files.js';
 
 const REACT_HOOKS = new Set([
   'useState', 'useEffect', 'useContext', 'useReducer', 'useCallback',
@@ -108,59 +108,125 @@ export class FileParser {
   private extractImports(sourceFile: SourceFile, filePath: string): ImportInfo[] {
     const imports: ImportInfo[] = [];
 
+    const pushResolved = (
+      source: string,
+      specifiers: string[],
+      options: { isDefault: boolean; isDynamic: boolean; isTypeOnly: boolean },
+    ) => {
+      const isPackage = !source.startsWith('.') && !source.startsWith('/');
+      const variants = isPackage
+        ? (() => {
+            const primary = resolveImport(source, filePath, this.config);
+            return primary ? [primary] : [];
+          })()
+        : resolveImportWithPlatforms(source, filePath, this.config);
+
+      if (variants.length === 0) {
+        imports.push({
+          source,
+          specifiers,
+          isDefault: options.isDefault,
+          isDynamic: options.isDynamic,
+          isTypeOnly: options.isTypeOnly,
+          resolvedPath: undefined,
+          isPackage,
+        });
+        return;
+      }
+
+      for (const resolvedPath of variants) {
+        imports.push({
+          source,
+          specifiers,
+          isDefault: options.isDefault,
+          isDynamic: options.isDynamic,
+          isTypeOnly: options.isTypeOnly,
+          resolvedPath,
+          isPackage,
+        });
+      }
+    };
+
     for (const decl of sourceFile.getImportDeclarations()) {
       const source = decl.getModuleSpecifierValue();
       const specifiers = decl.getNamedImports().map((n) => n.getName());
       const defaultImport = decl.getDefaultImport()?.getText();
       if (defaultImport) specifiers.unshift(defaultImport);
+      const isTypeOnly = decl.isTypeOnly();
 
-      imports.push({
-        source,
-        specifiers,
+      pushResolved(source, specifiers, {
         isDefault: !!defaultImport,
         isDynamic: false,
-        resolvedPath: resolveImport(source, filePath, this.config),
-        isPackage: !source.startsWith('.') && !source.startsWith('/'),
+        isTypeOnly,
       });
     }
 
-    // Dynamic imports
+    // Barrel re-exports: `export { X } from './X'` and `export * from './X'`
+    for (const decl of sourceFile.getExportDeclarations()) {
+      const source = decl.getModuleSpecifierValue();
+      if (!source) continue;
+
+      const named = decl.getNamedExports().map((n) => n.getName());
+      const specifiers = named.length > 0 ? named : ['*'];
+
+      pushResolved(source, specifiers, {
+        isDefault: named.some((n) => n === 'default'),
+        isDynamic: false,
+        isTypeOnly: decl.isTypeOnly(),
+      });
+    }
+
+    // Dynamic imports, require(), and React.lazy(() => import('...'))
     sourceFile.forEachDescendant((node) => {
-      if (node.getKind() === SyntaxKind.CallExpression) {
-        const call = node.asKind(SyntaxKind.CallExpression);
-        if (call?.getExpression().getText() === 'import') {
-          const arg = call.getArguments()[0];
-          if (arg && Node.isStringLiteral(arg)) {
-            const source = arg.getLiteralValue();
-            imports.push({
-              source,
-              specifiers: [],
-              isDefault: false,
-              isDynamic: true,
-              resolvedPath: resolveImport(source, filePath, this.config),
-              isPackage: !source.startsWith('.'),
-            });
-          }
+      if (node.getKind() !== SyntaxKind.CallExpression) return;
+      const call = node.asKind(SyntaxKind.CallExpression);
+      if (!call) return;
+
+      const callee = call.getExpression().getText();
+
+      // import('x') / require('x')
+      if (callee === 'import' || callee === 'require') {
+        const arg = call.getArguments()[0];
+        if (arg && Node.isStringLiteral(arg)) {
+          pushResolved(arg.getLiteralValue(), [], {
+            isDefault: callee === 'require',
+            isDynamic: callee === 'import',
+            isTypeOnly: false,
+          });
         }
+        return;
       }
 
-      // require()
-      if (node.getKind() === SyntaxKind.CallExpression) {
-        const call = node.asKind(SyntaxKind.CallExpression);
-        if (call?.getExpression().getText() === 'require') {
-          const arg = call.getArguments()[0];
-          if (arg && Node.isStringLiteral(arg)) {
-            const source = arg.getLiteralValue();
-            imports.push({
-              source,
-              specifiers: [],
-              isDefault: true,
-              isDynamic: false,
-              resolvedPath: resolveImport(source, filePath, this.config),
-              isPackage: !source.startsWith('.'),
+      // require.context('./dir', true, /\.tsx?$/) — treat directory as a soft edge to matching files later via static string only
+      if (callee === 'require.context') {
+        const arg = call.getArguments()[0];
+        if (arg && Node.isStringLiteral(arg)) {
+          pushResolved(arg.getLiteralValue(), ['*'], {
+            isDefault: false,
+            isDynamic: true,
+            isTypeOnly: false,
+          });
+        }
+        return;
+      }
+
+      // React.lazy(() => import('./X'))
+      if (callee === 'lazy' || callee.endsWith('.lazy')) {
+        const arg = call.getArguments()[0];
+        if (!arg) return;
+        arg.forEachDescendant((inner) => {
+          if (inner.getKind() !== SyntaxKind.CallExpression) return;
+          const innerCall = inner.asKind(SyntaxKind.CallExpression);
+          if (innerCall?.getExpression().getText() !== 'import') return;
+          const importArg = innerCall.getArguments()[0];
+          if (importArg && Node.isStringLiteral(importArg)) {
+            pushResolved(importArg.getLiteralValue(), [], {
+              isDefault: false,
+              isDynamic: true,
+              isTypeOnly: false,
             });
           }
-        }
+        });
       }
     });
 
@@ -294,15 +360,19 @@ export function resolveImport(source: string, fromFile: string, config: ProjectC
   return tryResolve(base, config.root);
 }
 
-function tryResolve(base: string, root: string): string | undefined {
-  const extensions = ['', '.tsx', '.ts', '.jsx', '.js', '/index.tsx', '/index.ts', '/index.jsx', '/index.js'];
-  for (const ext of extensions) {
-    const candidate = base + ext;
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-      return candidate;
-    }
-  }
-  return undefined;
+/** Primary resolve target plus Metro/Expo platform siblings (*.ios, *.web, …). */
+export function resolveImportWithPlatforms(
+  source: string,
+  fromFile: string,
+  config: ProjectConfig,
+): string[] {
+  const primary = resolveImport(source, fromFile, config);
+  if (!primary) return [];
+  return expandPlatformVariantsOnDisk(primary);
+}
+
+function tryResolve(base: string, _root: string): string | undefined {
+  return tryResolveWithPlatforms(base);
 }
 
 export function toFileId(filePath: string): string {

@@ -1,9 +1,11 @@
 import { create } from 'zustand';
-import type { ArchitectureGraph, GraphNode, NodeKind } from '@arch-atlas/core';
+import type { ArchitectureGraph, ArchitectureLayer, GraphNode, NodeKind } from '@arch-atlas/core';
 
-export type ViewMode = 'graph' | 'navigation' | 'packages' | 'dead-code' | 'folders';
+export type ViewMode = 'graph' | 'navigation' | 'packages' | 'dead-code' | 'folders' | 'boundaries';
 export type PanelTab = 'inspector' | 'dependencies' | 'hooks' | 'contexts';
 export type Theme = 'dark' | 'light';
+/** null = dim unrelated; 1/2 = show only neighborhood hops */
+export type FocusHops = null | 1 | 2;
 
 interface ExplorerState {
   graph: ArchitectureGraph | null;
@@ -15,6 +17,8 @@ interface ExplorerState {
   searchQuery: string;
   searchResults: Array<{ id: string; label: string; kind: NodeKind; path?: string }>;
   filterKind: NodeKind | 'all';
+  filterLayer: ArchitectureLayer | 'all';
+  focusHops: FocusHops;
   showCircular: boolean;
   sidebarOpen: boolean;
   theme: Theme;
@@ -28,6 +32,8 @@ interface ExplorerState {
   setSearchQuery: (query: string) => void;
   setSearchResults: (results: ExplorerState['searchResults']) => void;
   setFilterKind: (kind: NodeKind | 'all') => void;
+  setFilterLayer: (layer: ArchitectureLayer | 'all') => void;
+  setFocusHops: (hops: FocusHops) => void;
   toggleCircular: () => void;
   toggleSidebar: () => void;
   setTheme: (theme: Theme) => void;
@@ -45,6 +51,8 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   searchQuery: '',
   searchResults: [],
   filterKind: 'all',
+  filterLayer: 'all',
+  focusHops: null,
   showCircular: true,
   sidebarOpen: true,
   theme: (typeof localStorage !== 'undefined'
@@ -60,6 +68,8 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   setSearchQuery: (query) => set({ searchQuery: query }),
   setSearchResults: (results) => set({ searchResults: results }),
   setFilterKind: (kind) => set({ filterKind: kind }),
+  setFilterLayer: (layer) => set({ filterLayer: layer }),
+  setFocusHops: (hops) => set({ focusHops: hops }),
   toggleCircular: () => set((s) => ({ showCircular: !s.showCircular })),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   setTheme: (theme) => {

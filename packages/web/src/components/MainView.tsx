@@ -4,6 +4,7 @@ import { NavigationView } from './NavigationView';
 import { PackagesView } from './PackagesView';
 import { DeadCodeView } from './DeadCodeView';
 import { FoldersView } from './FoldersView';
+import { BoundariesView } from './BoundariesView';
 
 export function MainView() {
   const viewMode = useExplorerStore((s) => s.viewMode);
@@ -41,17 +42,18 @@ export function MainView() {
       {scanning && (
         <div style={{
           position: 'absolute',
-          top: 12,
+          top: 72,
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 20,
           background: 'var(--bg-glass)',
           backdropFilter: 'blur(12px)',
-          border: '1px solid var(--border)',
+          border: 'none',
           borderRadius: 20,
           padding: '6px 16px',
           fontSize: 12,
           color: 'var(--accent)',
+          boxShadow: 'var(--shadow-soft)',
         }}>
           Updating graph...
         </div>
@@ -60,6 +62,7 @@ export function MainView() {
       {viewMode === 'graph' && <ArchitectureGraph />}
       {viewMode === 'navigation' && <NavigationView />}
       {viewMode === 'packages' && <PackagesView />}
+      {viewMode === 'boundaries' && <BoundariesView />}
       {viewMode === 'dead-code' && <DeadCodeView />}
       {viewMode === 'folders' && <FoldersView />}
     </div>

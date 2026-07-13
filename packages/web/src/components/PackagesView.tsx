@@ -21,15 +21,16 @@ export function PackagesView() {
               alignItems: 'center',
               gap: 16,
               padding: '12px 16px',
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border)',
+              background: 'var(--bg-elevated)',
+              border: 'none',
               borderRadius: 'var(--radius-sm)',
               cursor: 'pointer',
               textAlign: 'left',
-              transition: 'border-color 0.15s',
+              boxShadow: 'var(--shadow-soft)',
+              transition: 'background 0.15s',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--border-hover)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border)'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-tertiary)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--bg-elevated)'; }}
           >
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>

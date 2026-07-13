@@ -17,6 +17,7 @@ import {
   detectDeadCode,
 } from './analyzers/dead-code.js';
 import { analyzeAssets } from './analyzers/assets.js';
+import { analyzePackageBoundaries } from './analyzers/boundaries.js';
 
 const LAYER_COLORS: Record<string, string> = {
   presentation: '#8B5CF6',
@@ -86,8 +87,9 @@ export function buildGraph(
       },
     });
 
-    // Import edges
+    // Import edges (skip type-only — they don't affect runtime graph)
     for (const imp of file.imports) {
+      if (imp.isTypeOnly) continue;
       if (imp.resolvedPath) {
         const targetId = toFileId(imp.resolvedPath);
         edges.push({
@@ -168,6 +170,7 @@ export function buildGraph(
   const deadCode = detectDeadCode(files, config.entryPoints, config.type);
   const folders = computeFolderStats(files);
   const searchIndex = buildSearchIndex(nodes, files);
+  const packageBoundaries = analyzePackageBoundaries(files);
 
   // Update incoming counts
   for (const file of files) {
@@ -183,6 +186,7 @@ export function buildGraph(
     assets,
     deadCode,
     circularDependencies: circularDeps,
+    packageBoundaries,
     folders,
     searchIndex,
     config,
