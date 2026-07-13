@@ -2,7 +2,7 @@
 
 Local Fastify server and bundled web UI for [Arch Atlas](https://www.npmjs.com/package/arch-atlas).
 
-**Version:** `0.1.6` (depends on `@arch-atlas/core@0.1.6`)
+**Version:** `0.1.7` (depends on `@arch-atlas/core@0.1.7`)
 
 Most users should install the CLI:
 
@@ -61,7 +61,7 @@ await server.close();
 | `rescan()` | Force a full rescan |
 | `close()` | Stop watcher + HTTP server |
 
-## HTTP API (v0.1.6)
+## HTTP API (v0.1.7)
 
 | Endpoint | Description |
 |----------|-------------|

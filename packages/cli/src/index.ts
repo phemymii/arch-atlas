@@ -13,7 +13,7 @@ const program = new Command();
 program
   .name('arch-atlas')
   .description('Interactive architecture explorer for React, Next.js, and React Native codebases')
-  .version('0.1.6')
+  .version('0.1.7')
   .option('-p, --project <path>', 'Project root directory', process.cwd())
   .option('--pull <target>', 'Pull a file/folder and its dependency chain into the graph')
   .option('--port <number>', 'Server port', '4578')

@@ -2,7 +2,7 @@
 
 AST scanner and architecture graph engine for [Arch Atlas](https://www.npmjs.com/package/arch-atlas).
 
-**Version:** `0.1.6`
+**Version:** `0.1.7`
 
 Most users should install the CLI:
 
@@ -72,7 +72,7 @@ explanation: {
 
 Runtime reachability ignores `import type` / `export type`. Platform siblings (`.ios`, `.android`, …) stay live when the base module is reachable.
 
-## Accuracy notes (v0.1.6)
+## Accuracy notes (v0.1.7)
 
 - Entries from `package.json` `main` / `react-native` / `module`, Expo `entryPoint`, `app.config.*`, Next middleware
 - `React.lazy(() => import('…'))` and `require.context('…')` when the argument is a string literal
