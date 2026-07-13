@@ -58,6 +58,8 @@ export function DeadCodeView() {
   const expandAll = () => setCollapsed(new Set());
   const collapseAll = () => setCollapsed(new Set(groups.keys()));
 
+  const cycles = graph.circularDependencies;
+
   return (
     <div style={{ padding: 24, overflow: 'auto', height: '100%' }}>
       <div style={{
@@ -68,10 +70,11 @@ export function DeadCodeView() {
         marginBottom: 24,
       }}>
         <div>
-          <h2 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Dead Code</h2>
+          <h2 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Dead Code & Issues</h2>
           <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>
-            {graph.deadCode.length} unused file{graph.deadCode.length === 1 ? '' : 's'} —
-            not an entry, not a route, and unreachable from entries
+            {graph.deadCode.length} unused file{graph.deadCode.length === 1 ? '' : 's'}
+            {' · '}
+            {cycles.length} circular dependenc{cycles.length === 1 ? 'y' : 'ies'}
           </p>
         </div>
         {groups.size > 0 && (
@@ -81,6 +84,82 @@ export function DeadCodeView() {
           </div>
         )}
       </div>
+
+      {cycles.length > 0 && (
+        <section style={{ marginBottom: 32 }}>
+          <h3 style={{
+            fontSize: 14,
+            fontWeight: 600,
+            color: '#EF4444',
+            marginBottom: 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+          }}>
+            <AlertTriangle size={14} /> Circular Dependencies
+          </h3>
+          {cycles.map((cycle) => (
+            <div
+              key={cycle.files.join('→')}
+              style={{
+                padding: '12px 16px',
+                background: 'rgba(239, 68, 68, 0.08)',
+                border: '1px solid rgba(239, 68, 68, 0.2)',
+                borderRadius: 'var(--radius-sm)',
+                marginBottom: 8,
+                fontFamily: 'var(--font-mono)',
+                fontSize: 12,
+              }}
+            >
+              {cycle.files.map((f, j) => {
+                const fileId = f.startsWith('file:') ? f : `file:${f}`;
+                const label = f.replace(/^file:/, '').split('/').pop() ?? f;
+                return (
+                  <span key={`${fileId}-${j}`}>
+                    {j > 0 && <span style={{ color: '#EF4444' }}> → </span>}
+                    <button
+                      type="button"
+                      onClick={() => selectNode(fileId)}
+                      title={f.replace(/^file:/, '')}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        color: 'var(--text-primary)',
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                        fontSize: 'inherit',
+                        textDecoration: 'underline',
+                        textDecorationColor: 'transparent',
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.textDecorationColor = '#EF4444';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.textDecorationColor = 'transparent';
+                      }}
+                    >
+                      {label}
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          ))}
+        </section>
+      )}
+
+      <h3 style={{
+        fontSize: 14,
+        fontWeight: 600,
+        color: 'var(--text-secondary)',
+        marginBottom: 12,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+      }}>
+        Unused files
+      </h3>
 
       {graph.deadCode.length === 0 ? (
         <div style={{

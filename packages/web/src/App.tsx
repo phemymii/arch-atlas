@@ -35,7 +35,8 @@ export function App() {
         backdropFilter: 'blur(16px)',
         boxShadow: 'var(--shadow-soft)',
         flexShrink: 0,
-        zIndex: 10,
+        position: 'relative',
+        zIndex: 40,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           <img

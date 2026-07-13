@@ -71,7 +71,7 @@ export function GraphToolbar() {
       top: 12,
       left: 12,
       right: 12,
-      zIndex: 15,
+      zIndex: 5,
       display: 'flex',
       flexWrap: 'wrap',
       gap: 8,

@@ -38,7 +38,7 @@ export function SearchBar() {
   }, [selectNode, setSearchQuery, setSearchResults]);
 
   return (
-    <div style={{ position: 'relative', flex: 1, maxWidth: 480 }}>
+    <div style={{ position: 'relative', flex: 1, maxWidth: 480, zIndex: 50 }}>
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -93,7 +93,7 @@ export function SearchBar() {
               border: 'none',
               borderRadius: 'var(--radius-sm)',
               boxShadow: 'var(--shadow)',
-              zIndex: 100,
+              zIndex: 60,
               maxHeight: 320,
               overflow: 'auto',
             }}

@@ -9,7 +9,7 @@ const VIEWS: { id: ViewMode; label: string; icon: typeof Map }[] = [
   { id: 'navigation', label: 'Navigation', icon: Layers },
   { id: 'packages', label: 'Packages', icon: Package },
   { id: 'boundaries', label: 'Boundaries', icon: Boxes },
-  { id: 'dead-code', label: 'Dead Code', icon: Skull },
+  { id: 'dead-code', label: 'Dead Code & Issues', icon: Skull },
   { id: 'folders', label: 'Folders', icon: FolderTree },
 ];
 
