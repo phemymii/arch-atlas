@@ -45,7 +45,7 @@ Opens `http://localhost:4578` in your browser.
 - [Limitations](#limitations)
 - [Roadmap](#roadmap)
 - [Development](#development)
-- [Changelog highlights (v0.1.4)](#changelog-highlights-v014)
+- [Changelog highlights (v0.1.6)](#changelog-highlights-v016)
 - [License](#license)
 
 ---
@@ -456,7 +456,7 @@ Arch Atlas runs entirely on your machine. No code is sent to any external server
 
 ## Limitations
 
-Arch Atlas is under active development (v0.1.4). Be aware of the following:
+Arch Atlas is under active development (v0.1.6). Be aware of the following:
 
 ### Analysis
 
@@ -490,7 +490,7 @@ Arch Atlas is under active development (v0.1.4). Be aware of the following:
 
 ## Roadmap
 
-Shipped in **v0.1.4** (and earlier):
+Shipped in **v0.1.6** (and earlier):
 
 - [x] Custom ignore patterns (`.arch-atlasignore`)
 - [x] Graph filters (kind / layer) and focus neighborhood
@@ -521,10 +521,10 @@ Arch Atlas is a monorepo:
 
 | Package | Version | Description |
 |---------|---------|-------------|
-| `@arch-atlas/core` | `0.1.4` | AST scanner, graph engine, analyzers |
-| `@arch-atlas/server` | `0.1.4` | Fastify API + WebSocket live updates |
-| `@arch-atlas/web` | `0.1.4` | React + Vite explorer UI (private; bundled into server) |
-| `arch-atlas` | `0.1.4` | CLI (`npx arch-atlas`) |
+| `@arch-atlas/core` | `0.1.6` | AST scanner, graph engine, analyzers |
+| `@arch-atlas/server` | `0.1.6` | Fastify API + WebSocket live updates |
+| `@arch-atlas/web` | `0.1.6` | React + Vite explorer UI (private; bundled into server) |
+| `arch-atlas` | `0.1.6` | CLI (`npx arch-atlas`) |
 
 ### Clone and run locally
 
@@ -576,7 +576,7 @@ Library consumers: see [`packages/core/README.md`](packages/core/README.md) and 
 
 ---
 
-## Changelog highlights (v0.1.4)
+## Changelog highlights (v0.1.6)
 
 - **Dead-code explainability** — structured checks in the UI and `DeadCodeItem.explanation`
 - **Impact view** — reverse dependents in the inspector + `getImpactTree` / `/api/impact`
