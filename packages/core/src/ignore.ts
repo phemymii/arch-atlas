@@ -26,6 +26,9 @@ export const DEFAULT_IGNORE_PATTERNS = [
   '**/playwright/**',
   '**/detox/**',
   '**/maestro/**',
+  // Tooling / framework config — loaded by convention, not imports
+  '**/*.config.*',
+  '**/.config/**',
 ];
 
 export interface IgnoreMatcher {

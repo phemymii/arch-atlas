@@ -1,6 +1,6 @@
 {
   "name": "arch-atlas",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Interactive architecture explorer for React, Next.js, and React Native codebases",
   "type": "module",
   "bin": {
@@ -38,8 +38,8 @@
     "url": "https://github.com/phemymii/arch-atlas/issues"
   },
   "dependencies": {
-    "@arch-atlas/core": "0.1.7",
-    "@arch-atlas/server": "0.1.7",
+    "@arch-atlas/core": "0.1.8",
+    "@arch-atlas/server": "0.1.8",
     "chalk": "^5.4.1",
     "commander": "^12.1.0",
     "ora": "^8.1.1"

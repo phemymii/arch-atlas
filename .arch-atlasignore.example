@@ -1,5 +1,5 @@
 # Arch Atlas ignore patterns (gitignore-style)
-# Built-in defaults already skip tests, stories, and *.d.ts.
+# Built-in defaults already skip tests, stories, *.d.ts, and *.config.* files.
 # Add project-specific paths here. Use ! to re-include.
 
 # Examples:

@@ -13,7 +13,7 @@ const program = new Command();
 program
   .name('arch-atlas')
   .description('Interactive architecture explorer for React, Next.js, and React Native codebases')
-  .version('0.1.7')
+  .version('0.1.8')
   .option('-p, --project <path>', 'Project root directory', process.cwd())
   .option('--pull <target>', 'Pull a file/folder and its dependency chain into the graph')
   .option('--port <number>', 'Server port', '4578')
@@ -76,12 +76,18 @@ program
         pull: options.pull,
         openBrowser: options.open !== false,
         watch: options.watch !== false,
+        onScanProgress: (progress: ScanProgress) => {
+          spinner.text = progress.message;
+        },
       });
 
-      spinner.succeed(`Explorer running at ${chalk.cyan.underline(server.url)}`);
+      const graph = await server.whenReady();
+      spinner.succeed(
+        `Ready in ${graph.stats.scanDurationMs}ms — ${chalk.cyan.underline(server.url)}`,
+      );
       console.log('');
       console.log(chalk.bold('  Summary'));
-      for (const line of formatScanSummary(server.graph)) {
+      for (const line of formatScanSummary(graph)) {
         console.log(line);
       }
       console.log('');

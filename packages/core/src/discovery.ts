@@ -1,10 +1,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import fg from 'fast-glob';
 import type { ProjectConfig, ProjectType } from './types.js';
 import { isFrameworkRoute } from './analyzers/framework-routes.js';
-import { loadIgnoreMatcher, type IgnoreMatcher } from './ignore.js';
+import { loadIgnoreMatcher, DEFAULT_IGNORE_PATTERNS, type IgnoreMatcher } from './ignore.js';
 
 const RN_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js'];
+const SOURCE_GLOB = '**/*.{ts,tsx,js,jsx}';
+
+/** fast-glob ignores — skip heavy dirs before pattern matching */
+const FAST_GLOB_IGNORE = [
+  '**/node_modules/**',
+  '**/.git/**',
+  '**/dist/**',
+  '**/build/**',
+  '**/.expo/**',
+  '**/.next/**',
+  '**/android/**',
+  '**/ios/**',
+  '**/coverage/**',
+  '**/.turbo/**',
+  '**/.cache/**',
+  '**/Pods/**',
+  '**/.gradle/**',
+  '**/DerivedData/**',
+  ...DEFAULT_IGNORE_PATTERNS,
+];
 const IGNORE_DIRS = new Set([
   'node_modules',
   '.git',
@@ -248,28 +269,43 @@ function findEntryPoints(root: string, type: ProjectType, ignore?: IgnoreMatcher
 }
 
 export function collectSourceFiles(root: string, workspaces: string[] = []): string[] {
-  const files: string[] = [];
   const ignore = loadIgnoreMatcher(root);
-  const dirsToScan = workspaces.length > 0
-    ? workspaces.flatMap((ws) => {
-        const pattern = ws.replace('**/*', '').replace('/*', '');
-        const dir = path.join(root, pattern);
-        return fs.existsSync(dir) ? [dir] : [root];
-      })
-    : [root];
+  const dirsToScan = resolveWorkspaceDirs(root, workspaces);
 
   const seen = new Set<string>();
-  for (const dir of [...new Set(dirsToScan)]) {
-    walkDir(dir, root, ignore, (file) => {
-      const ext = path.extname(file);
-      if (!RN_EXTENSIONS.includes(ext)) return;
-      if (seen.has(file)) return;
-      seen.add(file);
-      files.push(file);
+  const files: string[] = [];
+
+  for (const dir of dirsToScan) {
+    const found = fg.sync(SOURCE_GLOB, {
+      cwd: dir,
+      absolute: true,
+      onlyFiles: true,
+      ignore: FAST_GLOB_IGNORE,
+      followSymbolicLinks: false,
     });
+
+    for (const filePath of found) {
+      if (seen.has(filePath)) continue;
+      const relative = path.relative(root, filePath).replace(/\\/g, '/');
+      if (ignore.ignores(relative)) continue;
+      seen.add(filePath);
+      files.push(filePath);
+    }
   }
 
   return files;
+}
+
+function resolveWorkspaceDirs(root: string, workspaces: string[]): string[] {
+  if (workspaces.length === 0) return [root];
+
+  const dirs = workspaces.flatMap((ws) => {
+    const pattern = ws.replace('**/*', '').replace('/*', '');
+    const dir = path.join(root, pattern);
+    return fs.existsSync(dir) ? [dir] : [];
+  });
+
+  return dirs.length > 0 ? [...new Set(dirs)] : [root];
 }
 
 function walkDir(

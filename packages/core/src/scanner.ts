@@ -1,17 +1,24 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { fileURLToPath } from 'node:url';
 import type {
   ArchitectureGraph,
   FileAnalysis,
+  ProjectConfig,
   ScanOptions,
   ScanProgress,
 } from './types.js';
-import { discoverProject, collectSourceFiles, collectAssets, RN_EXTENSIONS } from './discovery.js';
+import { discoverProject, collectSourceFiles, RN_EXTENSIONS } from './discovery.js';
 import { FileParser } from './parser.js';
 import { analyzeNavigation } from './analyzers/navigation.js';
 import { buildGraph } from './graph.js';
 
 export type ProgressCallback = (progress: ScanProgress) => void;
+
+const WORKER_SCRIPT = fileURLToPath(new URL('./parse-worker.js', import.meta.url));
+const WORKER_THRESHOLD = 48;
 
 export async function scanProject(
   options: ScanOptions,
@@ -30,47 +37,38 @@ export async function scanProject(
     message: pull ? `Collecting pulled files from "${pull}"...` : 'Collecting source files...',
   });
 
-  const parser = new FileParser(config);
-  const files: FileAnalysis[] = [];
   const fileCache = cache ?? new Map<string, FileAnalysis>();
-  const sourceFiles = pull
-    ? collectPullSourceFiles(config.root, pull)
-    : (incremental && changedFiles?.length
-      ? changedFiles
-      : collectSourceFiles(config.root, config.workspaces));
+  let sourceFiles: string[];
+
+  if (pull) {
+    sourceFiles = collectPullSourceFiles(config.root, pull);
+  } else if (incremental && changedFiles?.length) {
+    sourceFiles = changedFiles;
+  } else {
+    sourceFiles = collectSourceFiles(config.root, config.workspaces);
+  }
 
   onProgress?.({ phase: 'parse', current: 0, total: sourceFiles.length, message: 'Parsing files...' });
 
-  for (let i = 0; i < sourceFiles.length; i++) {
-    const filePath = sourceFiles[i];
+  let files: FileAnalysis[];
 
-    if (incremental && fileCache.has(filePath)) {
-      files.push(fileCache.get(filePath)!);
-    } else {
-      const analysis = parser.parseFile(filePath);
-      if (analysis) {
-        files.push(analysis);
-        fileCache.set(filePath, analysis);
-      }
-    }
-
-    if (i % 50 === 0 || i === sourceFiles.length - 1) {
-      onProgress?.({
-        phase: 'parse',
-        current: i + 1,
-        total: sourceFiles.length,
-        message: `Parsing ${i + 1}/${sourceFiles.length} files...`,
-      });
-    }
+  if (incremental && changedFiles?.length && !pull) {
+    await parseFileList(config, sourceFiles, fileCache, onProgress, { forceReparse: true });
+    files = [...fileCache.values()];
+  } else {
+    files = await parseFileList(config, sourceFiles, fileCache, onProgress, {
+      forceReparse: false,
+      useWorkers: !incremental,
+    });
   }
 
   if (pull) {
-    const focusedFiles = collectFocusedDependencyFiles(parser, sourceFiles, fileCache);
-    files.length = 0;
-    files.push(...focusedFiles);
+    const parser = new FileParser(config);
+    files = collectFocusedDependencyFiles(parser, sourceFiles, fileCache);
   }
 
-  const assetPaths = pull ? collectAssetsFromFocusedFiles(files) : collectAssets(config.root);
+  // Assets from imports only — skip a full-repo asset walk (major win on large monorepos)
+  const assetPaths = collectAssetsFromImports(files);
 
   onProgress?.({ phase: 'analyze', current: 0, total: 1, message: 'Analyzing navigation...' });
   const routes = analyzeNavigation(config, files);
@@ -81,6 +79,121 @@ export async function scanProject(
 
   onProgress?.({ phase: 'complete', current: 1, total: 1, message: 'Scan complete' });
   return graph;
+}
+
+async function parseFileList(
+  config: ProjectConfig,
+  filePaths: string[],
+  fileCache: Map<string, FileAnalysis>,
+  onProgress?: ProgressCallback,
+  options: { forceReparse?: boolean; useWorkers?: boolean } = {},
+): Promise<FileAnalysis[]> {
+  const { forceReparse = false, useWorkers = true } = options;
+  const toParse = forceReparse
+    ? filePaths
+    : filePaths.filter((fp) => !fileCache.has(fp));
+
+  if (toParse.length === 0) {
+    return filePaths
+      .map((fp) => fileCache.get(fp))
+      .filter((f): f is FileAnalysis => !!f);
+  }
+
+  const workerCount = Math.min(8, Math.max(2, os.cpus().length || 4));
+  let parsed: FileAnalysis[];
+
+  if (useWorkers && toParse.length >= WORKER_THRESHOLD && workerCount > 1) {
+    parsed = await parseWithWorkers(config, toParse, onProgress);
+  } else {
+    parsed = parseSequentially(config, toParse, onProgress);
+  }
+
+  for (const analysis of parsed) {
+    fileCache.set(analysis.path, analysis);
+  }
+
+  return filePaths
+    .map((fp) => fileCache.get(fp))
+    .filter((f): f is FileAnalysis => !!f);
+}
+
+function parseSequentially(
+  config: ProjectConfig,
+  filePaths: string[],
+  onProgress?: ProgressCallback,
+): FileAnalysis[] {
+  const parser = new FileParser(config);
+  const files: FileAnalysis[] = [];
+
+  for (let i = 0; i < filePaths.length; i++) {
+    const analysis = parser.parseFile(filePaths[i]);
+    if (analysis) files.push(analysis);
+
+    if (i % 50 === 0 || i === filePaths.length - 1) {
+      onProgress?.({
+        phase: 'parse',
+        current: i + 1,
+        total: filePaths.length,
+        message: `Parsing ${i + 1}/${filePaths.length} files...`,
+      });
+    }
+  }
+
+  return files;
+}
+
+async function parseWithWorkers(
+  config: ProjectConfig,
+  filePaths: string[],
+  onProgress?: ProgressCallback,
+): Promise<FileAnalysis[]> {
+  const workerCount = Math.min(8, Math.max(2, os.cpus().length || 4));
+  const chunkSize = Math.ceil(filePaths.length / workerCount);
+  const chunks: string[][] = [];
+
+  for (let i = 0; i < filePaths.length; i += chunkSize) {
+    chunks.push(filePaths.slice(i, i + chunkSize));
+  }
+
+  onProgress?.({
+    phase: 'parse',
+    current: 0,
+    total: filePaths.length,
+    message: `Parsing ${filePaths.length} files (${chunks.length} workers)...`,
+  });
+
+  const results = await Promise.all(
+    chunks.map(
+      (chunk) =>
+        new Promise<FileAnalysis[]>((resolve, reject) => {
+          let settled = false;
+          const worker = new Worker(WORKER_SCRIPT, {
+            workerData: { config, filePaths: chunk },
+          });
+          worker.once('message', (msg) => {
+            settled = true;
+            resolve(msg);
+          });
+          worker.once('error', (err) => {
+            if (!settled) reject(err);
+          });
+          worker.once('exit', (code) => {
+            if (!settled && code !== 0) {
+              reject(new Error(`Parse worker exited with code ${code}`));
+            }
+          });
+        }),
+    ),
+  );
+
+  onProgress?.({
+    phase: 'parse',
+    current: filePaths.length,
+    total: filePaths.length,
+    message: `Parsed ${filePaths.length} files`,
+  });
+
+  return results.flat();
 }
 
 function collectPullSourceFiles(root: string, pull: string): string[] {
@@ -164,7 +277,7 @@ function collectFocusedDependencyFiles(
   return focused;
 }
 
-function collectAssetsFromFocusedFiles(files: FileAnalysis[]): string[] {
+function collectAssetsFromImports(files: FileAnalysis[]): string[] {
   const assetPaths = new Set<string>();
   const assetExtensions = new Set([
     '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ttf', '.otf', '.woff', '.woff2', '.mp4', '.mp3', '.wav', '.json', '.lottie',
@@ -325,4 +438,3 @@ export function getImpactTree(graph: ArchitectureGraph, fileId: string, depth = 
     tree,
   };
 }
-

@@ -53,8 +53,9 @@ export class FileParser {
   }
 
   parseFile(filePath: string): FileAnalysis | null {
+    let sourceFile: SourceFile | undefined;
     try {
-      let sourceFile = this.project.getSourceFile(filePath);
+      sourceFile = this.project.getSourceFile(filePath);
       if (!sourceFile) {
         sourceFile = this.project.addSourceFileAtPath(filePath);
       }
@@ -102,6 +103,10 @@ export class FileParser {
       };
     } catch {
       return null;
+    } finally {
+      if (sourceFile) {
+        this.project.removeSourceFile(sourceFile);
+      }
     }
   }
 

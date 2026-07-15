@@ -85,7 +85,8 @@ function buildEditorCandidates(): Array<{ command: string; args: string[] }> {
   }
 
   if (process.platform === 'win32') {
-    list.push({ command: 'cmd', args: ['/c', 'start', ''] });
+    // `start "" <file>` — empty quoted title required by cmd
+    list.push({ command: 'cmd', args: ['/c', 'start', '""'] });
   }
 
   return list;
@@ -113,11 +114,12 @@ async function tryLaunch(command: string, args: string[]): Promise<boolean> {
   if (!(await commandExists(command))) return false;
 
   return new Promise((resolve) => {
+    // Never use shell: true with a separate args array (Node DEP0190).
     const child = spawn(command, args, {
       detached: true,
       stdio: 'ignore',
-      shell: process.platform === 'win32',
       env: process.env,
+      windowsHide: true,
     });
 
     let settled = false;

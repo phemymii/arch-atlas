@@ -16,6 +16,7 @@ import {
   loadIgnoreMatcher,
   type ArchitectureGraph,
   type FileAnalysis,
+  type ScanProgress,
 } from '@arch-atlas/core';
 import { openInEditor } from './open-editor.js';
 
@@ -26,14 +27,17 @@ export interface ServerOptions {
   openBrowser?: boolean;
   watch?: boolean;
   webDistPath?: string;
+  onScanProgress?: (progress: ScanProgress) => void;
 }
 
 export interface ServerInstance {
   url: string;
   port: number;
-  graph: ArchitectureGraph;
+  graph: ArchitectureGraph | null;
   close: () => Promise<void>;
   rescan: () => Promise<ArchitectureGraph>;
+  /** Resolves when the initial background scan completes */
+  whenReady: () => Promise<ArchitectureGraph>;
 }
 
 const DEFAULT_PORT = 4578;
@@ -46,10 +50,12 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     openBrowser = true,
     watch = true,
     webDistPath,
+    onScanProgress,
   } = options;
 
   const app = Fastify({ logger: false });
   let graph: ArchitectureGraph | null = null;
+  let scanPromise: Promise<ArchitectureGraph> | null = null;
   const fileCache = new Map<string, FileAnalysis>();
   const wsClients = new Set<{ send: (data: string) => void }>();
   const ignore = loadIgnoreMatcher(projectRoot);
@@ -71,25 +77,42 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   }
 
   async function doScan(incremental = false, changedFiles?: string[]): Promise<ArchitectureGraph> {
-    graph = await scanProject({
-      root: projectRoot,
-      pull,
-      incremental,
-      changedFiles,
-      cache: fileCache,
-    });
-    return graph;
+    broadcast({ type: 'scanning' });
+    const result = await scanProject(
+      {
+        root: projectRoot,
+        pull,
+        incremental,
+        changedFiles,
+        cache: fileCache,
+      },
+      onScanProgress,
+    );
+    graph = result;
+    broadcast({ type: 'graph-update', data: result });
+    return result;
+  }
+
+  function ensureScan(): Promise<ArchitectureGraph> {
+    if (graph) return Promise.resolve(graph);
+    if (!scanPromise) {
+      scanPromise = doScan().catch((err) => {
+        scanPromise = null;
+        throw err;
+      });
+    }
+    return scanPromise;
   }
 
   app.get('/api/health', async () => ({ status: 'ok', project: projectRoot }));
 
   app.get('/api/graph', async () => {
-    if (!graph) await doScan();
+    await ensureScan();
     return graph;
   });
 
   app.get('/api/file/*', async (req) => {
-    if (!graph) await doScan();
+    await ensureScan();
     const wildcard = (req.params as Record<string, string>)['*'] ?? '';
     const fileId = decodeURIComponent(wildcard);
     const detail = getFileDetail(graph!, `file:${fileId}`);
@@ -101,12 +124,12 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   });
 
   app.get<{ Params: { name: string } }>('/api/package/:name', async (req) => {
-    if (!graph) await doScan();
+    await ensureScan();
     return getPackageDetail(graph!, req.params.name) ?? { error: 'Package not found' };
   });
 
   app.get('/api/dependencies/*', async (req) => {
-    if (!graph) await doScan();
+    await ensureScan();
     const wildcard = (req.params as Record<string, string>)['*'] ?? '';
     const fileId = decodeURIComponent(wildcard);
     const depth = parseInt((req.query as { depth?: string }).depth ?? '3', 10);
@@ -115,7 +138,7 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   });
 
   app.get('/api/impact/*', async (req) => {
-    if (!graph) await doScan();
+    await ensureScan();
     const wildcard = (req.params as Record<string, string>)['*'] ?? '';
     const fileId = decodeURIComponent(wildcard);
     const depth = parseInt((req.query as { depth?: string }).depth ?? '3', 10);
@@ -124,12 +147,12 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   });
 
   app.get('/api/boundaries', async () => {
-    if (!graph) await doScan();
+    await ensureScan();
     return graph!.packageBoundaries;
   });
 
   app.get('/api/search', async (req) => {
-    if (!graph) await doScan();
+    await ensureScan();
     const q = ((req.query as { q?: string }).q ?? '').toLowerCase();
     if (!q) return graph!.searchIndex.slice(0, 50);
     return graph!.searchIndex
@@ -141,12 +164,12 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
   });
 
   app.get('/api/dead-code', async () => {
-    if (!graph) await doScan();
+    await ensureScan();
     return graph!.deadCode;
   });
 
   app.get('/api/circular', async () => {
-    if (!graph) await doScan();
+    await ensureScan();
     return graph!.circularDependencies;
   });
 
@@ -173,6 +196,8 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     wsClients.add(socket);
     if (graph) {
       socket.send(JSON.stringify({ type: 'graph-update', data: graph }));
+    } else {
+      socket.send(JSON.stringify({ type: 'scanning' }));
     }
 
     socket.on('close', () => wsClients.delete(socket));
@@ -219,8 +244,10 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
         const changed = [...pendingChanges];
         pendingChanges.clear();
         broadcast({ type: 'scanning', changed });
-        const result = await doScan(true, changed);
-        broadcast({ type: 'graph-update', data: result });
+        scanPromise = doScan(true, changed).finally(() => {
+          scanPromise = null;
+        });
+        await scanPromise;
       }, 500);
     };
 
@@ -239,24 +266,30 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
     return reply.status(404).send({ error: 'Web UI not built. Run npm run build.' });
   });
 
-  const initialGraph = await doScan();
-
   await app.listen({ port, host: '127.0.0.1' });
   const url = `http://localhost:${port}`;
 
+  // Start scan in background — browser can open immediately
+  const readyPromise = ensureScan();
+
   if (openBrowser) {
-    await open(url);
+    void open(url);
   }
 
   return {
     url,
     port,
-    graph: initialGraph,
+    graph,
+    whenReady: () => readyPromise,
     close: async () => {
       if (watcher) await watcher.close();
       await app.close();
     },
-    rescan: () => doScan(),
+    rescan: async () => {
+      scanPromise = null;
+      graph = null;
+      return doScan();
+    },
   };
 }
 

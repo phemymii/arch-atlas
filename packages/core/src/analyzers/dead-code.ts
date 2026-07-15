@@ -77,6 +77,8 @@ export function detectDeadCode(
   const dead: DeadCodeItem[] = [];
 
   for (const file of files) {
+    if (isConfigFile(file.relativePath)) continue;
+
     const importers = importedBy.get(file.id);
     const isFrameworkEntry = isFrameworkRoute(file.relativePath, projectType);
     const isEntry = entryIds.has(file.id);
@@ -159,6 +161,16 @@ export function detectDeadCode(
   }
 
   return dead;
+}
+
+/** babel/metro/app/next/*.config.* and `.config/` — tooling, not app modules */
+function isConfigFile(relativePath: string): boolean {
+  const normalized = relativePath.replace(/\\/g, '/');
+  const base = path.basename(normalized);
+  if (base.startsWith('.config')) return true;
+  if (/\.config\.[^.]+$/i.test(base)) return true;
+  if (normalized.includes('/.config/') || normalized.startsWith('.config/')) return true;
+  return false;
 }
 
 export function detectCircularDependencies(
