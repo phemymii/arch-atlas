@@ -1,6 +1,6 @@
 {
   "name": "arch-atlas-workspace",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "description": "Interactive architecture explorer for React, Next.js, and React Native codebases",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "@arch-atlas/core",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "AST scanner and architecture graph engine",
   "type": "module",
   "main": "./dist/index.js",
