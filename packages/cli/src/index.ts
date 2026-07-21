@@ -32,6 +32,9 @@ program
       console.log('');
       console.log(chalk.bold.magenta('  Arch Atlas'), chalk.gray('— Architecture Explorer'));
       console.log(chalk.gray(`  Project: ${projectRoot}`));
+      if (options.pull) {
+        console.log(chalk.gray(`  Pull: ${options.pull}`));
+      }
       console.log('');
     }
 

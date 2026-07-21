@@ -118,7 +118,7 @@ export class FileParser {
       specifiers: string[],
       options: { isDefault: boolean; isDynamic: boolean; isTypeOnly: boolean },
     ) => {
-      const isPackage = !source.startsWith('.') && !source.startsWith('/');
+      const isPackage = isNpmPackageImport(source, this.config.aliases);
       const variants = isPackage
         ? (() => {
             const primary = resolveImport(source, filePath, this.config);
@@ -348,21 +348,58 @@ export class FileParser {
 
 export function resolveImport(source: string, fromFile: string, config: ProjectConfig): string | undefined {
   if (!source.startsWith('.') && !source.startsWith('/')) {
-    // Check aliases
+    // Check path aliases before treating as bare npm import
     for (const [alias, target] of Object.entries(config.aliases)) {
-      if (source.startsWith(alias) || source.startsWith(`@${alias}`)) {
-        const rest = source.replace(new RegExp(`^@?${alias.replace('/', '\\/')}`), '');
-        return tryResolve(path.join(target, rest), config.root);
-      }
-      if (source === alias || source.startsWith(`${alias}/`)) {
-        return tryResolve(path.join(target, source.slice(alias.length)), config.root);
-      }
+      if (!matchesPathAlias(source, alias)) continue;
+      const rest = source === alias
+        ? ''
+        : source.slice(alias.endsWith('/') ? alias.length : alias.length + 1);
+      return tryResolve(path.join(target, rest), config.root);
     }
     return undefined;
   }
 
   const base = path.resolve(path.dirname(fromFile), source);
   return tryResolve(base, config.root);
+}
+
+/** True for `@/…`, `@app/…` aliases — not real npm packages. */
+export function matchesPathAlias(source: string, alias: string): boolean {
+  if (!alias) return false;
+  if (source === alias) return true;
+  if (alias.endsWith('/')) return source.startsWith(alias);
+  return source.startsWith(`${alias}/`);
+}
+
+export function isNpmPackageImport(
+  source: string,
+  aliases: Record<string, string> = {},
+): boolean {
+  if (!source || source.startsWith('.') || source.startsWith('/')) return false;
+  for (const alias of Object.keys(aliases)) {
+    if (matchesPathAlias(source, alias)) return false;
+  }
+  // Bare `@/` without configured alias is still a path-style import
+  if (source === '@' || source.startsWith('@/')) return false;
+  return true;
+}
+
+/**
+ * npm package name from an import specifier.
+ * Scoped: `@scope/name`. Unscoped: first segment. Aliases → null.
+ */
+export function getPackageName(
+  source: string,
+  aliases: Record<string, string> = {},
+): string | null {
+  if (!isNpmPackageImport(source, aliases)) return null;
+  if (source.startsWith('@')) {
+    const parts = source.split('/');
+    if (parts.length < 2 || !parts[1]) return null;
+    return `${parts[0]}/${parts[1]}`;
+  }
+  const name = source.split('/')[0];
+  return name || null;
 }
 
 /** Primary resolve target plus Metro/Expo platform siblings (*.ios, *.web, …). */

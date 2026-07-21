@@ -8,7 +8,7 @@ import type {
   ProjectConfig,
   RouteInfo,
 } from './types.js';
-import { toFileId } from './parser.js';
+import { toFileId, getPackageName } from './parser.js';
 import {
   analyzePackages,
   buildSearchIndex,
@@ -36,6 +36,7 @@ export function buildGraph(
   files: FileAnalysis[],
   routes: RouteInfo[],
   assetPaths: string[],
+  options?: { extraEntryPoints?: string[] },
 ): ArchitectureGraph {
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
@@ -100,11 +101,13 @@ export function buildGraph(
           label: imp.specifiers.join(', ') || undefined,
         });
       } else if (imp.isPackage) {
-        const pkgId = `pkg:${imp.source.split('/')[0]}`;
+        const pkgName = getPackageName(imp.source, config.aliases);
+        if (!pkgName) continue;
+        const pkgId = `pkg:${pkgName}`;
         if (!nodes.find((n) => n.id === pkgId)) {
           nodes.push({
             id: pkgId,
-            label: imp.source.split('/')[0],
+            label: pkgName,
             kind: 'package',
             meta: { package: imp.source },
           });
@@ -167,7 +170,11 @@ export function buildGraph(
   }
 
   const packages = analyzePackages(files);
-  const deadCode = detectDeadCode(files, config.entryPoints, config.type);
+  const entryPoints = [
+    ...config.entryPoints,
+    ...(options?.extraEntryPoints ?? []),
+  ];
+  const deadCode = detectDeadCode(files, entryPoints, config.type);
   const folders = computeFolderStats(files);
   const searchIndex = buildSearchIndex(nodes, files);
   const packageBoundaries = analyzePackageBoundaries(files);

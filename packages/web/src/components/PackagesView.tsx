@@ -15,7 +15,7 @@ export function PackagesView() {
         {graph.packages.slice(0, 50).map((pkg) => (
           <button
             key={pkg.name}
-            onClick={() => selectNode(`pkg:${pkg.name.split('/')[0]}`)}
+            onClick={() => selectNode(`pkg:${pkg.name}`)}
             style={{
               display: 'flex',
               alignItems: 'center',

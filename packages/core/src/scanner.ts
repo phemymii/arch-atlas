@@ -10,8 +10,9 @@ import type {
   ScanOptions,
   ScanProgress,
 } from './types.js';
-import { discoverProject, collectSourceFiles, RN_EXTENSIONS } from './discovery.js';
+import { discoverProject, collectSourceFiles, findProjectRoot, RN_EXTENSIONS } from './discovery.js';
 import { FileParser } from './parser.js';
+import { findReferencedTargets } from './import-sources.js';
 import { analyzeNavigation } from './analyzers/navigation.js';
 import { buildGraph } from './graph.js';
 
@@ -25,7 +26,9 @@ export async function scanProject(
   onProgress?: ProgressCallback,
 ): Promise<ArchitectureGraph> {
   const start = Date.now();
-  const { root, pull, incremental, changedFiles, cache } = options;
+  const { pull, incremental, changedFiles, cache } = options;
+  // Absolute --pull paths often run from an unrelated cwd; discover from the pull target.
+  const root = resolveEffectiveProjectRoot(options.root, pull);
 
   onProgress?.({ phase: 'discover', current: 0, total: 1, message: 'Discovering project...' });
   const config = discoverProject(root);
@@ -40,10 +43,17 @@ export async function scanProject(
   const fileCache = cache ?? new Map<string, FileAnalysis>();
   let sourceFiles: string[];
 
+  // Collect from the path the user pointed at (may be a subdirectory of config.root)
+  const collectRoot = config.scanRoot;
+  const isPartialScan = path.resolve(collectRoot) !== path.resolve(config.root);
+
   if (pull) {
     sourceFiles = collectPullSourceFiles(config.root, pull);
   } else if (incremental && changedFiles?.length) {
     sourceFiles = changedFiles;
+  } else if (isPartialScan) {
+    // --project ./components → only that tree; still resolve aliases from app root
+    sourceFiles = collectSourceFiles(collectRoot, []);
   } else {
     sourceFiles = collectSourceFiles(config.root, config.workspaces);
   }
@@ -62,6 +72,8 @@ export async function scanProject(
     });
   }
 
+  const pullSeeds = pull ? [...sourceFiles] : [];
+
   if (pull) {
     const parser = new FileParser(config);
     files = collectFocusedDependencyFiles(parser, sourceFiles, fileCache);
@@ -73,8 +85,18 @@ export async function scanProject(
   onProgress?.({ phase: 'analyze', current: 0, total: 1, message: 'Analyzing navigation...' });
   const routes = analyzeNavigation(config, files);
 
+  // Partial folder / pull scans often omit real app entries. Treat pull seeds and
+  // files imported from outside the scan as reachability roots so dead-code
+  // matches a full-project scan for the same files.
+  const extraEntryPoints = resolveExtraDeadCodeEntries(
+    config,
+    files,
+    { isPartialScan, pullSeeds },
+    onProgress,
+  );
+
   onProgress?.({ phase: 'graph', current: 0, total: 1, message: 'Building architecture graph...' });
-  const graph = buildGraph(config, files, routes, assetPaths);
+  const graph = buildGraph(config, files, routes, assetPaths, { extraEntryPoints });
   graph.stats.scanDurationMs = Date.now() - start;
 
   onProgress?.({ phase: 'complete', current: 1, total: 1, message: 'Scan complete' });
@@ -196,13 +218,52 @@ async function parseWithWorkers(
   return results.flat();
 }
 
+/**
+ * When `--pull` points at a file/folder outside the given `--project` (often cwd),
+ * retarget discovery to that file's app root so relative paths stay in-project.
+ */
+function resolveEffectiveProjectRoot(rootOption: string, pull?: string): string {
+  const root = path.resolve(rootOption);
+  if (!pull?.trim()) return root;
+
+  const pullInput = pull.trim();
+  const absolutePull = path.isAbsolute(pullInput)
+    ? path.resolve(pullInput)
+    : path.resolve(root, pullInput);
+
+  if (!fs.existsSync(absolutePull)) return root;
+
+  let resolvedPull: string;
+  let resolvedRoot: string;
+  try {
+    resolvedPull = fs.realpathSync(absolutePull);
+    resolvedRoot = fs.realpathSync(root);
+  } catch {
+    resolvedPull = absolutePull;
+    resolvedRoot = root;
+  }
+
+  const rootPrefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep;
+  if (resolvedPull === resolvedRoot || resolvedPull.startsWith(rootPrefix)) {
+    return root;
+  }
+
+  const pullDir = fs.statSync(absolutePull).isDirectory()
+    ? absolutePull
+    : path.dirname(absolutePull);
+  return findProjectRoot(pullDir);
+}
+
 function collectPullSourceFiles(root: string, pull: string): string[] {
   const normalizedPull = normalizePath(pull.trim());
   if (!normalizedPull) {
     throw new Error('The --pull option requires a non-empty path.');
   }
 
-  const absoluteTarget = path.resolve(root, normalizedPull);
+  // Absolute pull paths must not be joined onto root (path.resolve handles this).
+  const absoluteTarget = path.isAbsolute(pull.trim())
+    ? path.resolve(pull.trim())
+    : path.resolve(root, normalizedPull);
   if (fs.existsSync(absoluteTarget)) {
     const stats = fs.statSync(absoluteTarget);
     if (stats.isFile()) {
@@ -275,6 +336,35 @@ function collectFocusedDependencyFiles(
   }
 
   return focused;
+}
+
+function resolveExtraDeadCodeEntries(
+  config: ProjectConfig,
+  files: FileAnalysis[],
+  options: { isPartialScan: boolean; pullSeeds: string[] },
+  onProgress?: ProgressCallback,
+): string[] {
+  const extra = new Set<string>(options.pullSeeds);
+
+  if (!options.isPartialScan || options.pullSeeds.length > 0) {
+    return [...extra];
+  }
+
+  onProgress?.({
+    phase: 'analyze',
+    current: 0,
+    total: 1,
+    message: 'Checking references from outside the scanned folder...',
+  });
+
+  const scannedPaths = new Set(files.map((f) => f.path));
+  const allProjectFiles = collectSourceFiles(config.root, config.workspaces);
+  const outsideFiles = allProjectFiles.filter((fp) => !scannedPaths.has(fp));
+  for (const ref of findReferencedTargets(outsideFiles, scannedPaths, config)) {
+    extra.add(ref);
+  }
+
+  return [...extra];
 }
 
 function collectAssetsFromImports(files: FileAnalysis[]): string[] {

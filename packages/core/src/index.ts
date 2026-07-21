@@ -1,6 +1,6 @@
 export * from './types.js';
-export { discoverProject, collectSourceFiles, collectAssets } from './discovery.js';
-export { FileParser, resolveImport, resolveImportWithPlatforms, toFileId } from './parser.js';
+export { discoverProject, collectSourceFiles, collectAssets, findProjectRoot } from './discovery.js';
+export { FileParser, resolveImport, resolveImportWithPlatforms, toFileId, getPackageName, isNpmPackageImport, matchesPathAlias } from './parser.js';
 export { scanProject, getFileDetail, getPackageDetail, getDependencyTree, getImpactTree } from './scanner.js';
 export { buildGraph, LAYER_COLORS } from './graph.js';
 export { analyzeNavigation } from './analyzers/navigation.js';

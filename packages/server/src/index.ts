@@ -185,11 +185,21 @@ export async function startServer(options: ServerOptions): Promise<ServerInstanc
       return { ok: false, error: 'Missing path' };
     }
 
-    const absolute = path.isAbsolute(filePath)
-      ? filePath
-      : path.join(projectRoot, filePath);
+    await ensureScan();
+    const appRoot = graph!.config.root;
+    // Prefer the absolute path already stored on the graph (avoids broken
+    // relative joins for pull/subdirectory scans).
+    const fromGraph = graph!.files.find(
+      (f) =>
+        f.relativePath === filePath ||
+        f.path === filePath ||
+        f.id === filePath ||
+        f.id === `file:${filePath}`,
+    );
+    const absolute = fromGraph?.path
+      ?? (path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(appRoot, filePath));
 
-    return openInEditor(absolute, projectRoot);
+    return openInEditor(absolute, appRoot);
   });
 
   app.get('/ws', { websocket: true }, (socket) => {

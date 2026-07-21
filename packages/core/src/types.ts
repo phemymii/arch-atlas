@@ -162,6 +162,11 @@ export interface CircularDependency {
 
 export interface ProjectConfig {
   root: string;
+  /**
+   * Directory the user asked to scan. May be a subdirectory of `root`
+   * (e.g. `--project ./components` while the app root has tsconfig/aliases).
+   */
+  scanRoot: string;
   name: string;
   type: ProjectType;
   packageManager: 'npm' | 'yarn' | 'pnpm' | 'unknown';

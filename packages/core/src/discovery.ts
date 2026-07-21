@@ -50,20 +50,23 @@ const IGNORE_DIRS = new Set([
 ]);
 
 export function discoverProject(root: string): ProjectConfig {
-  const resolved = path.resolve(root);
-  const pkgPath = findPackageJson(resolved);
+  const scanRoot = path.resolve(root);
+  const projectRoot = findProjectRoot(scanRoot);
+  const pkgPath = findPackageJson(projectRoot);
   const pkg = readJson(pkgPath);
-  const name = (pkg?.name as string) ?? path.basename(resolved);
+  const name = (pkg?.name as string) ?? path.basename(projectRoot);
 
-  const type = detectProjectType(resolved, pkg);
-  const packageManager = detectPackageManager(resolved);
-  const { isMonorepo, workspaces } = detectMonorepo(resolved, pkg);
-  const aliases = resolveAliases(resolved, pkg);
-  const ignore = loadIgnoreMatcher(resolved);
-  const entryPoints = findEntryPoints(resolved, type, ignore);
+  const type = detectProjectType(projectRoot, pkg);
+  const packageManager = detectPackageManager(projectRoot);
+  const { isMonorepo, workspaces } = detectMonorepo(projectRoot, pkg);
+  const aliases = resolveAliases(projectRoot, pkg);
+  const ignore = loadIgnoreMatcher(projectRoot);
+  // Entries from the real app root — used when those files are in the scan set
+  const entryPoints = findEntryPoints(projectRoot, type, ignore);
 
   return {
-    root: resolved,
+    root: projectRoot,
+    scanRoot,
     name,
     type,
     packageManager,
@@ -73,6 +76,35 @@ export function discoverProject(root: string): ProjectConfig {
     entryPoints,
     ignorePatterns: ignore.patterns,
   };
+}
+
+/**
+ * Resolve the app/package root used for aliases, entries, and relative paths.
+ * If the scan path is already a package (has package.json), use it.
+ * Otherwise walk up — e.g. `--project ./components` → app root with tsconfig `@/*`.
+ */
+export function findProjectRoot(scanRoot: string): string {
+  if (fs.existsSync(path.join(scanRoot, 'package.json'))) {
+    return scanRoot;
+  }
+
+  let current = path.dirname(scanRoot);
+  let foundPkg: string | null = null;
+
+  while (current !== path.dirname(current)) {
+    const hasTs =
+      fs.existsSync(path.join(current, 'tsconfig.json')) ||
+      fs.existsSync(path.join(current, 'jsconfig.json'));
+    const hasPkg = fs.existsSync(path.join(current, 'package.json'));
+    if (hasPkg) foundPkg = current;
+    // Prefer a directory that owns path aliases (tsconfig) when present
+    if (hasTs && hasPkg) return current;
+    if (hasPkg) return current;
+    if (hasTs) return current;
+    current = path.dirname(current);
+  }
+
+  return foundPkg ?? scanRoot;
 }
 
 function findPackageJson(root: string): string {
@@ -136,12 +168,12 @@ function detectMonorepo(root: string, pkg: Record<string, unknown> | null): { is
   return { isMonorepo: workspaces.length > 0, workspaces };
 }
 
-function resolveAliases(root: string, pkg: Record<string, unknown> | null): Record<string, string> {
+function resolveAliases(projectRoot: string, pkg: Record<string, unknown> | null): Record<string, string> {
   const aliases: Record<string, string> = {};
 
   const tsconfigPaths = [
-    path.join(root, 'tsconfig.json'),
-    path.join(root, 'jsconfig.json'),
+    path.join(projectRoot, 'tsconfig.json'),
+    path.join(projectRoot, 'jsconfig.json'),
   ];
 
   for (const configPath of tsconfigPaths) {
@@ -154,13 +186,16 @@ function resolveAliases(root: string, pkg: Record<string, unknown> | null): Reco
       for (const [alias, targets] of Object.entries(paths)) {
         const key = alias.replace(/\/\*$/, '');
         const target = targets[0]?.replace(/\/\*$/, '') ?? '';
-        aliases[key] = path.resolve(root, baseUrl, target);
+        aliases[key] = path.resolve(projectRoot, baseUrl, target);
       }
     }
   }
 
   if (pkg?.name) {
-    aliases['@/'] = path.join(root, 'src');
+    // Common Vite/Next-style alias when not already in tsconfig paths
+    if (!aliases['@'] && !aliases['@/']) {
+      aliases['@/'] = path.join(projectRoot, 'src');
+    }
   }
 
   return aliases;

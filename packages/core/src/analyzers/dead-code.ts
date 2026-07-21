@@ -9,7 +9,7 @@ import type {
   ProjectType,
   SearchIndexEntry,
 } from '../types.js';
-import { toFileId } from '../parser.js';
+import { toFileId, getPackageName } from '../parser.js';
 import { isFrameworkRoute } from './framework-routes.js';
 import { findPlatformSiblings } from '../platform-files.js';
 
@@ -74,16 +74,27 @@ export function detectDeadCode(
 
   for (const entry of entryIds) dfs(entry);
 
+  // Prefer reachability when we have any local roots (app entries, pull seeds,
+  // or files referenced from outside a partial folder scan).
+  const localEntryCount = [...entryIds].filter((id) => fileById.has(id)).length;
+  const useReachability = localEntryCount > 0;
+
   const dead: DeadCodeItem[] = [];
 
   for (const file of files) {
     if (isConfigFile(file.relativePath)) continue;
 
     const importers = importedBy.get(file.id);
+    const importerCount = importers?.size ?? 0;
     const isFrameworkEntry = isFrameworkRoute(file.relativePath, projectType);
     const isEntry = entryIds.has(file.id);
     const isReachable = reachable.has(file.id);
-    const isUnused = !isEntry && !isReachable && !isFrameworkEntry;
+
+    // Full / partial-with-roots: unused if unreachable.
+    // Fallback (no roots at all): unused only if nothing in the scan imports it.
+    const isUnused = useReachability
+      ? !isEntry && !isReachable && !isFrameworkEntry
+      : !isEntry && !isFrameworkEntry && importerCount === 0;
 
     if (isUnused) {
       let kind: DeadCodeItem['kind'] = 'file';
@@ -118,9 +129,11 @@ export function detectDeadCode(
         },
         {
           id: 'reachable',
-          label: 'Reachable from entries',
+          label: useReachability ? 'Reachable from entries' : 'Used within scan',
           ok: false,
-          detail: 'No import path from any entry point reaches this file',
+          detail: useReachability
+            ? 'No import path from any entry point reaches this file'
+            : 'No scanned entry points in this folder — marked unused only if nothing imports it',
         },
         {
           id: 'importers',
@@ -142,9 +155,10 @@ export function detectDeadCode(
         },
       ];
 
-      const reason = importerPaths.length
-        ? 'Only imported by unreachable modules'
-        : 'Never imported';
+      const reason =
+        useReachability && importerPaths.length
+          ? 'Only imported by unreachable modules'
+          : 'Never imported';
 
       dead.push({
         id: file.id,
@@ -241,6 +255,7 @@ export function analyzePackages(files: FileAnalysis[]): PackageUsage[] {
       if (!imp.isPackage) continue;
 
       const pkgName = getPackageName(imp.source);
+      if (!pkgName) continue;
       if (!packages.has(pkgName)) {
         packages.set(pkgName, {
           name: pkgName,
@@ -261,14 +276,6 @@ export function analyzePackages(files: FileAnalysis[]): PackageUsage[] {
   }
 
   return [...packages.values()].sort((a, b) => b.files.length - a.files.length);
-}
-
-function getPackageName(source: string): string {
-  if (source.startsWith('@')) {
-    const parts = source.split('/');
-    return `${parts[0]}/${parts[1]}`;
-  }
-  return source.split('/')[0];
 }
 
 export function buildSearchIndex(nodes: GraphNode[], files: FileAnalysis[]): SearchIndexEntry[] {

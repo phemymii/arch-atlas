@@ -7,9 +7,24 @@ import {
   getImpactTree,
   detectDeadCode,
   discoverProject,
+  getPackageName,
+  isNpmPackageImport,
 } from '../index.js';
 
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../fixtures');
+
+describe('path aliases vs packages', () => {
+  it('does not treat @/ imports as npm packages', () => {
+    const aliases = { '@': '/src', '@/': '/src' };
+    assert.equal(isNpmPackageImport('@/components/Button', aliases), false);
+    assert.equal(getPackageName('@/components/Button', aliases), null);
+    assert.equal(getPackageName('@', aliases), null);
+
+    assert.equal(isNpmPackageImport('@react-native/async-storage', aliases), true);
+    assert.equal(getPackageName('@react-native/async-storage', aliases), '@react-native/async-storage');
+    assert.equal(getPackageName('react-native', aliases), 'react-native');
+  });
+});
 
 describe('expo-router fixture', () => {
   it('keeps barrel + platform siblings live and explains orphans', async () => {
