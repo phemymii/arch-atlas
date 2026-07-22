@@ -1,6 +1,6 @@
 {
   "name": "@arch-atlas/server",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "Fastify server for arch-atlas explorer",
   "type": "module",
   "main": "./dist/index.js",
@@ -22,7 +22,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@arch-atlas/core": "0.1.9",
+    "@arch-atlas/core": "0.2.0",
     "@fastify/cors": "^10.0.1",
     "@fastify/static": "^10.1.2",
     "@fastify/websocket": "^11.0.1",

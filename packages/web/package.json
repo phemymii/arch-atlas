@@ -1,6 +1,6 @@
 {
   "name": "@arch-atlas/web",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@arch-atlas/core": "0.1.9",
+    "@arch-atlas/core": "0.2.0",
     "@xyflow/react": "^12.4.2",
     "framer-motion": "^11.15.0",
     "fuse.js": "^7.0.0",
