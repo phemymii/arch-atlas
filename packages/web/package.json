@@ -1,7 +1,8 @@
 {
   "name": "@arch-atlas/web",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,21 +10,21 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@arch-atlas/core": "0.2.0",
-    "@xyflow/react": "^12.4.2",
-    "framer-motion": "^11.15.0",
-    "fuse.js": "^7.0.0",
+    "@arch-atlas/core": "0.2.1",
+    "@xyflow/react": "^12.11.2",
+    "framer-motion": "^12.42.2",
+    "fuse.js": "^7.5.0",
     "html-to-image": "^1.11.13",
-    "lucide-react": "^0.469.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "zustand": "^5.0.2"
+    "lucide-react": "^1.25.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "zustand": "^5.0.14"
   },
   "devDependencies": {
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
-    "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.7.2",
-    "vite": "^6.0.6"
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.5"
   }
 }

@@ -13,6 +13,7 @@ import type {
 import { discoverProject, collectSourceFiles, findProjectRoot, RN_EXTENSIONS } from './discovery.js';
 import { FileParser } from './parser.js';
 import { findReferencedTargets } from './import-sources.js';
+import { loadIgnoreMatcher, createIgnoreMatcher, type IgnoreMatcher } from './ignore.js';
 import { analyzeNavigation } from './analyzers/navigation.js';
 import { buildGraph } from './graph.js';
 
@@ -48,7 +49,7 @@ export async function scanProject(
   const isPartialScan = path.resolve(collectRoot) !== path.resolve(config.root);
 
   if (pull) {
-    sourceFiles = collectPullSourceFiles(config.root, pull);
+    sourceFiles = collectPullSourceFiles(config.root, pull, config.ignorePatterns);
   } else if (incremental && changedFiles?.length) {
     sourceFiles = changedFiles;
   } else if (isPartialScan) {
@@ -76,11 +77,15 @@ export async function scanProject(
 
   if (pull) {
     const parser = new FileParser(config);
-    files = collectFocusedDependencyFiles(parser, sourceFiles, fileCache);
+    files = collectFocusedDependencyFiles(parser, sourceFiles, fileCache, {
+      root: config.root,
+      ignorePatterns: config.ignorePatterns,
+    });
   }
 
-  // Assets from imports only — skip a full-repo asset walk (major win on large monorepos)
-  const assetPaths = collectAssetsFromImports(files);
+  // Assets from imports only — skip secrets and a full-repo asset walk
+  const ignore = resolveIgnore(config.root, config.ignorePatterns);
+  const assetPaths = collectAssetsFromImports(files, config.root, ignore);
 
   onProgress?.({ phase: 'analyze', current: 0, total: 1, message: 'Analyzing navigation...' });
   const routes = analyzeNavigation(config, files);
@@ -254,11 +259,17 @@ function resolveEffectiveProjectRoot(rootOption: string, pull?: string): string 
   return findProjectRoot(pullDir);
 }
 
-function collectPullSourceFiles(root: string, pull: string): string[] {
+function collectPullSourceFiles(
+  root: string,
+  pull: string,
+  ignorePatterns?: string[],
+): string[] {
   const normalizedPull = normalizePath(pull.trim());
   if (!normalizedPull) {
     throw new Error('The --pull option requires a non-empty path.');
   }
+
+  const ignore = resolveIgnore(root, ignorePatterns);
 
   // Absolute pull paths must not be joined onto root (path.resolve handles this).
   const absoluteTarget = path.isAbsolute(pull.trim())
@@ -267,14 +278,20 @@ function collectPullSourceFiles(root: string, pull: string): string[] {
   if (fs.existsSync(absoluteTarget)) {
     const stats = fs.statSync(absoluteTarget);
     if (stats.isFile()) {
+      const rel = normalizePath(path.relative(root, absoluteTarget));
+      if (isIgnoredPath(ignore, root, absoluteTarget)) {
+        throw new Error(
+          `Refusing to pull secret or ignored file: ${rel || path.basename(absoluteTarget)}`,
+        );
+      }
       return [absoluteTarget];
     }
     if (stats.isDirectory()) {
       const files: string[] = [];
       walkDirectory(absoluteTarget, (filePath) => {
-        if (RN_EXTENSIONS.includes(path.extname(filePath))) {
-          files.push(filePath);
-        }
+        if (!RN_EXTENSIONS.includes(path.extname(filePath))) return;
+        if (isIgnoredPath(ignore, root, filePath)) return;
+        files.push(filePath);
       });
       if (files.length === 0) {
         throw new Error(`No source files found inside pull directory: ${pull}`);
@@ -283,7 +300,9 @@ function collectPullSourceFiles(root: string, pull: string): string[] {
     }
   }
 
-  const allFiles = collectSourceFiles(root);
+  const allFiles = collectSourceFiles(root).filter(
+    (filePath) => !isIgnoredPath(ignore, root, filePath),
+  );
   const exactRelativeMatches = allFiles.filter((filePath) => {
     const rel = normalizePath(path.relative(root, filePath));
     return rel === normalizedPull;
@@ -309,15 +328,19 @@ function collectFocusedDependencyFiles(
   parser: FileParser,
   startFiles: string[],
   fileCache: Map<string, FileAnalysis>,
+  options?: { root: string; ignorePatterns?: string[] },
 ): FileAnalysis[] {
   const queue = [...startFiles];
   const visited = new Set<string>();
   const focused: FileAnalysis[] = [];
+  const ignore = options ? resolveIgnore(options.root, options.ignorePatterns) : null;
 
   while (queue.length > 0) {
     const filePath = queue.shift();
     if (!filePath || visited.has(filePath)) continue;
     visited.add(filePath);
+
+    if (ignore && options && isIgnoredPath(ignore, options.root, filePath)) continue;
 
     const cached = fileCache.get(filePath);
     const analysis = cached ?? parser.parseFile(filePath);
@@ -331,6 +354,7 @@ function collectFocusedDependencyFiles(
     for (const imp of analysis.imports) {
       if (!imp.resolvedPath || visited.has(imp.resolvedPath)) continue;
       if (!RN_EXTENSIONS.includes(path.extname(imp.resolvedPath))) continue;
+      if (ignore && options && isIgnoredPath(ignore, options.root, imp.resolvedPath)) continue;
       queue.push(imp.resolvedPath);
     }
   }
@@ -367,7 +391,11 @@ function resolveExtraDeadCodeEntries(
   return [...extra];
 }
 
-function collectAssetsFromImports(files: FileAnalysis[]): string[] {
+function collectAssetsFromImports(
+  files: FileAnalysis[],
+  root: string,
+  ignore: IgnoreMatcher,
+): string[] {
   const assetPaths = new Set<string>();
   const assetExtensions = new Set([
     '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ttf', '.otf', '.woff', '.woff2', '.mp4', '.mp3', '.wav', '.json', '.lottie',
@@ -376,6 +404,7 @@ function collectAssetsFromImports(files: FileAnalysis[]): string[] {
   for (const file of files) {
     for (const imp of file.imports) {
       if (!imp.resolvedPath) continue;
+      if (isIgnoredPath(ignore, root, imp.resolvedPath)) continue;
       const ext = path.extname(imp.resolvedPath).toLowerCase();
       if (assetExtensions.has(ext)) {
         assetPaths.add(imp.resolvedPath);
@@ -384,6 +413,17 @@ function collectAssetsFromImports(files: FileAnalysis[]): string[] {
   }
 
   return [...assetPaths];
+}
+
+function resolveIgnore(root: string, ignorePatterns?: string[]): IgnoreMatcher {
+  if (ignorePatterns?.length) return createIgnoreMatcher(ignorePatterns);
+  return loadIgnoreMatcher(root);
+}
+
+function isIgnoredPath(ignore: IgnoreMatcher, root: string, filePath: string): boolean {
+  const rel = normalizePath(path.relative(root, filePath));
+  if (rel && !rel.startsWith('..') && ignore.ignores(rel)) return true;
+  return ignore.ignores(path.basename(filePath));
 }
 
 function walkDirectory(dir: string, onFile: (filePath: string) => void): void {

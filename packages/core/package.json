@@ -1,7 +1,8 @@
 {
   "name": "@arch-atlas/core",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "AST scanner and architecture graph engine",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -13,7 +14,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -22,16 +24,16 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@babel/parser": "^7.26.3",
-    "@babel/traverse": "^7.26.4",
-    "@babel/types": "^7.26.3",
+    "@babel/parser": "^8.0.4",
+    "@babel/traverse": "^8.0.4",
+    "@babel/types": "^8.0.4",
     "fast-glob": "^3.3.3",
-    "ts-morph": "^24.0.0"
+    "ts-morph": "^28.0.0"
   },
   "devDependencies": {
-    "@types/babel__traverse": "^7.20.6",
-    "@types/node": "^22.10.2",
-    "typescript": "^5.7.2"
+    "@types/babel__traverse": "^7.28.0",
+    "@types/node": "^26.1.1",
+    "typescript": "^7.0.2"
   },
   "repository": {
     "type": "git",

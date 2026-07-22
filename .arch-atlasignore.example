@@ -1,5 +1,6 @@
 # Arch Atlas ignore patterns (gitignore-style)
-# Built-in defaults already skip tests, stories, *.d.ts, and *.config.* files.
+# Built-in defaults already skip tests, stories, *.d.ts, *.config.*, and secrets
+# (.env, keys, credentials JSON, secrets/, .npmrc, …).
 # Add project-specific paths here. Use ! to re-include.
 
 # Examples:
@@ -7,3 +8,4 @@
 # **/*.generated.ts
 # apps/docs/**
 # !src/critical.test.ts
+# !.env.custom-example

@@ -9,6 +9,8 @@ import {
   discoverProject,
   getPackageName,
   isNpmPackageImport,
+  createIgnoreMatcher,
+  DEFAULT_IGNORE_PATTERNS,
 } from '../index.js';
 
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../fixtures');
@@ -23,6 +25,19 @@ describe('path aliases vs packages', () => {
     assert.equal(isNpmPackageImport('@react-native/async-storage', aliases), true);
     assert.equal(getPackageName('@react-native/async-storage', aliases), '@react-native/async-storage');
     assert.equal(getPackageName('react-native', aliases), 'react-native');
+  });
+});
+
+describe('secret ignore defaults', () => {
+  it('ignores env and credential files but keeps .env.example', () => {
+    const ignore = createIgnoreMatcher(DEFAULT_IGNORE_PATTERNS);
+    assert.equal(ignore.ignores('.env'), true);
+    assert.equal(ignore.ignores('.env.local'), true);
+    assert.equal(ignore.ignores('app/.env.production'), true);
+    assert.equal(ignore.ignores('secrets/token.ts'), true);
+    assert.equal(ignore.ignores('google-credentials.json'), true);
+    assert.equal(ignore.ignores('.env.example'), false);
+    assert.equal(ignore.ignores('src/Button.tsx'), false);
   });
 });
 

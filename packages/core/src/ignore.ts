@@ -29,6 +29,26 @@ export const DEFAULT_IGNORE_PATTERNS = [
   // Tooling / framework config — loaded by convention, not imports
   '**/*.config.*',
   '**/.config/**',
+  // Secrets & credentials — never pull/scan into the graph
+  '**/.env',
+  '**/.env.*',
+  '!**/.env.example',
+  '!**/.env.sample',
+  '!**/.env.template',
+  '!**/.env.placeholder',
+  '**/*.pem',
+  '**/*.p12',
+  '**/*.pfx',
+  '**/id_rsa',
+  '**/id_rsa.*',
+  '**/id_ed25519',
+  '**/id_ed25519.*',
+  '**/*credentials*.json',
+  '**/*service-account*.json',
+  '**/secrets/**',
+  '**/.aws/credentials',
+  '**/.npmrc',
+  '**/.netrc',
 ];
 
 export interface IgnoreMatcher {
