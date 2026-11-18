@@ -612,6 +612,8 @@ Yes, if they are defined in `tsconfig.json` or `jsconfig.json` `compilerOptions.
 
 ---
 
+🚀 **Check out another project:** [Vexelloom Studio](https://vexelloom.com) — Free, private in-browser Image, Video & PDF toolkit with zero cloud uploads.
+
 ## License
 
 MIT
